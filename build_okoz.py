@@ -132,6 +132,36 @@ def main() -> int:
         log(f"ERROR mapping references unknown OKOZ codes: {bad}")
         return 1
 
+    # Carry forward the owner's own write state across reruns, keyed by
+    # struct_node_id -- assignment_id is reassigned from a fresh enumerate()
+    # every run, so it can't be the carry-forward key. Read it back BEFORE the
+    # CREATE OR REPLACE below destroys the old table; empty if okoz_assignment
+    # doesn't exist yet (first run).
+    #
+    # Not just validated_by/validated_at: app_hierarchy.py's validation page
+    # also has a "Re-map & validate" action that overwrites okoz_code/method/
+    # confidence (method -> 'owner_override') on the SAME UPDATE that sets
+    # validated_by/validated_at. Carrying forward only the two validation
+    # columns while recomputing okoz_code from MAPPING here would silently
+    # snap a re-mapped assignment back to its original code while still
+    # showing it as "validated" -- a worse bug than the one this fix closes,
+    # since it misrepresents what was actually approved. So: once a row's
+    # method says the owner has touched it (!= this script's own default,
+    # 'structural_title_match') OR it's been validated, treat the five
+    # owner-reachable columns as a unit and keep them exactly as they stand;
+    # only a never-touched row gets fresh values from MAPPING below (today's
+    # unchanged behavior, since all 39 are untouched as of this rerun).
+    old_rows: dict[str, tuple] = {}
+    if con.execute("""
+        SELECT 1 FROM information_schema.tables WHERE table_name = 'okoz_assignment'
+    """).fetchone():
+        old_rows = {
+            nid: (code, method, conf, vb, va) for nid, code, method, conf, vb, va in con.execute("""
+                SELECT struct_node_id, okoz_code, method, confidence, validated_by, validated_at
+                FROM okoz_assignment
+            """).fetchall()
+        }
+
     now = datetime.now(timezone.utc)
     con.execute("""
         CREATE OR REPLACE TABLE okoz_assignment (
@@ -146,11 +176,16 @@ def main() -> int:
             validated_at   TIMESTAMPTZ
         );
     """)
-    con.executemany(
-        "INSERT INTO okoz_assignment VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)",
-        [(i, code, nid, "structural_title_match", conf, why, now)
-         for i, (nid, (code, conf, why)) in enumerate(sorted(MAPPING.items()), 1)],
-    )
+    rows = []
+    for i, (nid, (fresh_code, fresh_conf, why)) in enumerate(sorted(MAPPING.items()), 1):
+        old = old_rows.get(nid)
+        owner_touched = old is not None and (old[1] != "structural_title_match" or old[3] is not None)
+        if owner_touched:
+            code, method, conf, vb, va = old
+        else:
+            code, method, conf, vb, va = fresh_code, "structural_title_match", fresh_conf, None, None
+        rows.append((i, code, nid, method, conf, why, now, vb, va))
+    con.executemany("INSERT INTO okoz_assignment VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
 
     # Article -> OKOZ, inherited through the article's structural node, with
     # the full classifier breadcrumb resolved for display.

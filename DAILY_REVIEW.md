@@ -154,20 +154,39 @@ paragraph here.
   `citation_extractor.ORDINALS` after any future ordinal-vocabulary change,
   the same "two-copies-drift" shape as today's finding.
 
-- **Cleanup rotation — current state: re-ran all eleven repeatable checks as
-  baseline (zero new findings, zero regressions), confirmed the
-  `cx._anchors()` residual from 2026-11-23 is fully closed, and added a
-  twelfth check, `check_constant_literals.py` (a file defines a named
-  constant for a large int and separately re-hardcodes that same literal
-  value elsewhere in the same file) — found and fixed one real instance,
-  `verify_transfer.py:260` hardcoding `-111189` instead of its own
-  `CC_GENERAL_PART`. Proved the check generalizes via a scratchpad mutation
-  test; now 0 findings project-wide. Last touched 2026-11-26.** See Log,
-  2026-11-26, for the full trace, including the two false-positive classes
-  (docstring mentions, a composite-string substring match) the check was
-  refined to exclude before it was trustworthy enough to report. **Next
-  Cleanup rotation**: re-run all twelve checks; no residual from this
-  thread.
+- **Cleanup rotation — current state: re-ran all twelve repeatable checks as
+  baseline (zero new findings, zero regressions, see Log for the exact
+  per-check numbers), then fixed the standing `build_okoz.py`/
+  `okoz_assignment` validation-wipe landmine the 2026-11-28 Data currency
+  entry had found and filed to this section's Backlog but left unfixed.
+  The original backlog sketch only proposed carrying forward
+  `validated_by`/`validated_at`; reading `app_hierarchy.py`'s validation
+  page before implementing (not just the sketch) found its "Re-map &
+  validate" action also overwrites `okoz_code`/`method`/`confidence` on the
+  same UPDATE — carrying forward only the two validation columns would have
+  silently snapped a re-mapped-and-validated row back to its original code
+  while still showing it as validated, a worse bug than the one being
+  fixed. Shipped the broader fix: whenever a row's `method` differs from
+  this script's own default (`'structural_title_match'`) or `validated_by`
+  is set, all five owner-reachable columns
+  (`okoz_code`/`method`/`confidence`/`validated_by`/`validated_at`) are read
+  back before the `CREATE OR REPLACE TABLE` and carried through as a unit,
+  keyed by `struct_node_id` (not `assignment_id`, which is reassigned from a
+  fresh `enumerate()` every run); an untouched row still gets fresh values
+  from `MAPPING`, today's unchanged behavior. Mutation-tested all three real
+  write paths on a scratch DB copy (plain approve, re-map-and-validate,
+  re-map-then-withdraw) — each one's state survives a `build_okoz.py` rerun
+  intact; a pre-fix control run on the same scratch fixture confirmed the
+  bug (wiped back to NULL/NULL). Reran for real against the actual
+  `corpus.duckdb`: 39/39 mappings still fully unvalidated
+  (`structural_title_match`, `validated_by`/`validated_at` both NULL),
+  confirming zero live change — there is nothing to lose yet, same as the
+  2026-11-28 finding. `verify_transfer.py` green; no schema change (apps
+  untouched). See Log, 2026-11-29, for the full trace. Last touched
+  2026-11-29.** See Log, 2026-11-26, for the twelfth-check addition this
+  bullet's prior state described (`check_constant_literals.py`, 1 real fix —
+  full detail in that date's Log entry, not repeated here). **Next Cleanup
+  rotation**: re-run all twelve checks; no residual from this thread.
 
   Prior state (2026-11-23, now superseded by the bullet above — kept as a
   one-line pointer, full detail in that date's Log entry): closed the
@@ -1364,31 +1383,19 @@ paragraph here.
   just worth a second look if a future session wants to push further.
 
 ### Cleanup
-- **`build_okoz.py`'s `CREATE OR REPLACE TABLE okoz_assignment` always
-  inserts `validated_by`/`validated_at` as a hardcoded `NULL` (see its own
-  `INSERT INTO okoz_assignment VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)`),
-  with no join-back to whatever the table held before the replace. Found
-  2026-11-28 (Data currency rotation) while confirming a different fix
-  didn't need `build_okoz.py` rerun at all (it doesn't read `link_edge`/
-  `repeal_clause`) — checked what WOULD happen if it ever were rerun after
-  the owner validates a mapping, and found this. Zero live impact today
-  (all 39 proposed mappings are still unvalidated, confirmed via
-  `verify_transfer.py`'s own `[INFO] 39 proposed mapping(s) awaiting the
-  owner's validation`, so there is nothing to lose yet) — but this is a
-  real, standing landmine: the FIRST time the owner validates an OKOZ
-  mapping directly in `corpus.duckdb`, any future *legitimate* reason to
-  rerun `build_okoz.py` (a new struct_node, a MAPPING correction) would
-  silently wipe that validation with no error, violating this project's
-  own hard constraint on owner validation state. Not fixed today (Data
-  currency rotation, and the fix needs care: `CREATE OR REPLACE TABLE`
-  would need to first read back the old table's `(struct_node_id,
-  validated_by, validated_at)` by key and carry them through the new
-  INSERT, keyed on `struct_node_id` since `assignment_id` is reassigned
-  from a fresh `enumerate()` each run). Sketch for whoever picks this up:
-  `old = {r[0]: (r[1], r[2]) for r in con.execute("SELECT struct_node_id,
-  validated_by, validated_at FROM okoz_assignment").fetchall()}` BEFORE the
-  `CREATE OR REPLACE`, then look up `old.get(nid)` per row in the
-  `executemany` instead of the literal `NULL, NULL`.
+- ~~**`build_okoz.py`'s `CREATE OR REPLACE TABLE okoz_assignment` always
+  inserts `validated_by`/`validated_at` as a hardcoded `NULL`, with no
+  join-back to whatever the table held before the replace.**~~ **Fixed
+  2026-11-29** (Cleanup rotation, picked up from this Backlog item). Carries
+  forward all five owner-reachable columns
+  (`okoz_code`/`method`/`confidence`/`validated_by`/`validated_at`) as a
+  unit, keyed by `struct_node_id`, for any row the owner has touched
+  (`method != 'structural_title_match'` or `validated_by` set) — broader
+  than this item's own original two-column sketch, since `app_hierarchy.py`'s
+  "Re-map & validate" action touches `okoz_code`/`method`/`confidence` too,
+  not just the two validation columns. See Active threads and Log,
+  2026-11-29, for the full trace, including the three-scenario mutation test
+  and the real-DB zero-live-change confirmation (still 39/39 unvalidated).
 - ~~**`score_gold.py` duplicates `citation_extractor.extract()`'s own
   anchor-finding/windowing logic by calling `cx._anchors()` directly on RAW
   text, instead of sharing whatever internal scan-text transform `extract()`
@@ -1726,6 +1733,152 @@ paragraph here.
 ---
 
 ## Log
+
+### 2026-11-29 — Cleanup rotation: re-ran all twelve checks clean, then fixed the standing `build_okoz.py` validation-wipe landmine the 2026-11-28 entry had filed to Backlog but left unfixed — broadened the fix beyond its own sketch after reading the real UI write paths
+
+Rotation: Data currency last touched 2026-11-28, Extractor 2026-11-27,
+Cleanup 2026-11-26 — Cleanup was the oldest-touched, so it's next.
+
+**Cold start.** Step 0 fast-forwarded cleanly (`dff90ad` → `9c4d1cf`, 5
+commits, no divergence). Hit the exact cold-start trap the 2026-11-28 entry
+flagged for a future Cleanup rotation to look at: ran bare `pip install -r
+requirements.txt`, which "succeeded" against `/usr/lib/python3/
+dist-packages/pip` (python 3.13) while `python3` itself resolves to
+`/usr/bin/python3.11` — so every script then failed with
+`ModuleNotFoundError: No module named 'duckdb'`. Checked whether this is
+actually a documentation gap before trying to fix anything: it is not —
+`requirements.txt`'s own header comment, written 2026-11-17 (`daaa3d2`,
+before the 2026-11-28 session even ran), already says `python3 -m pip
+install -r requirements.txt` verbatim, not bare `pip install`. Both the
+2026-11-28 session and this one independently reached for the bare command
+out of habit instead of following the file's own documented recipe
+literally, and both independently rediscovered the same already-documented
+fix. Confirmed `python3 -m pip install -r requirements.txt` resolves
+cleanly against the SAME interpreter `python3 verify_transfer.py` runs on
+(`import duckdb, streamlit, pyflakes, vulture, bandit` all clean under
+plain `python3` afterward) — nothing to change in the repo; closing this
+out as "already correctly documented, not a defect" rather than carrying
+it forward again. `git lfs pull` itself needed no fix this time (files
+already materialized).
+
+**Re-ran all twelve repeatable checks as baseline** (`pyflakes`, `vulture
+--min-confidence 60`, `check_sql_bindings.py`, `check_code_clones.py`,
+`check_fstring_interp.py`, `check_dead_columns.py`, `check_dead_views.py`,
+`check_param_arity.py`, `check_constant_literals.py`, plus `bandit` and the
+subsumed `execute(f"` grep): zero new findings, zero regressions against
+the 2026-11-26 baseline. Exact numbers: `pyflakes`/`vulture` clean;
+`bandit` 58 B608 (one more than 2026-10-01's 57 — expected drift from new,
+already-safety-checked f-string SQL added since, not a new class, confirmed
+by `check_fstring_interp.py` below checking every one of them), 3 B311, 1
+B110 (the already-reviewed cases); `check_sql_bindings.py` 117/117 clean;
+`check_code_clones.py` same 6 flagged pairs as before, all previously
+hand-verified; `check_fstring_interp.py` 56/56 clean; `check_dead_columns.py`
+13 flagged (same set as the last run — `llc_norm.norm_key`, `llc_stage.
+n_foundation`, 7 `norm_unit` English-transfer diagnostics, `okoz_assignment.
+proposed_at`, `repeal_clause.clause_id`/`item_no`/`cited_number` — all
+previously hand-verified, nothing new); `check_dead_views.py` 11/11 queried;
+`check_param_arity.py` 203/203 clean (up from 201 before today's own
+`build_okoz.py` edit added two new resolvable 0-placeholder calls, counted
+but not flagged); `check_constant_literals.py` clean.
+
+**Picked up the Backlog item instead of inventing a thirteenth check.**
+2026-11-28's Data currency entry had already found and fully diagnosed a
+real bug — `build_okoz.py`'s `CREATE OR REPLACE TABLE okoz_assignment`
+always inserts `validated_by`/`validated_at` as a hardcoded `NULL`, with no
+join-back to what the table held before the replace — and filed it to this
+section's Backlog with a fix sketch, rather than fixing it on the spot
+(that session's own rotation was Data currency, not Cleanup). Zero live
+impact today (`39/39` mappings still unvalidated, confirmed before touching
+anything) but a real landmine: `app_hierarchy.py`'s validation page (`page
+_okoz_validation` — grep confirmed 7 distinct write sites) is the ONLY way
+the owner is meant to validate an OKOZ mapping (`page_okoz()`, grep confirmed 4
+distinct `UPDATE okoz_assignment` write sites inside it), and any future
+legitimate rerun of `build_okoz.py` after a first validation (a new
+`struct_node`, a `MAPPING` correction) would silently wipe it with no
+error — exactly the owner-validation-state hard constraint this project is
+not allowed to violate itself, now at risk of a *different* piece of code
+violating it by accident.
+
+**Why the fix had to be broader than the sketch.** The Backlog sketch
+proposed carrying forward only `(struct_node_id, validated_by,
+validated_at)`. Before implementing it as-is, read `app_hierarchy.py`'s
+actual validation page (lines ~505-573) rather than trusting the sketch's
+own two-column framing: it has THREE write paths, not one — plain "Approve"
+(sets `validated_by`/`validated_at` only), "Withdraw validation" (clears
+them back to `NULL`), and "Re-map & validate" (sets `okoz_code = ?, method
+= 'owner_override', confidence = 1.0` on the SAME statement that sets
+`validated_by`/`validated_at`). Carrying forward only the two validation
+columns while recomputing `okoz_code` fresh from `MAPPING` on every rerun
+would have silently snapped a re-mapped-and-validated row back to its
+ORIGINAL code while still displaying it as validated — misrepresenting what
+the owner actually approved, a worse failure mode than the bug being fixed,
+and one the sketch's own narrower framing would have shipped without anyone
+noticing until a real re-map happened.
+
+**The fix.** Before the `CREATE OR REPLACE TABLE`, read back every existing
+row's `(okoz_code, method, confidence, validated_by, validated_at)` keyed
+by `struct_node_id` (guarded by an `information_schema.tables` check for
+the first-ever run, when the table doesn't exist yet). For each node in
+`MAPPING`: if the old row's `method != 'structural_title_match'` (i.e. the
+owner re-mapped it at some point) OR `validated_by IS NOT NULL` (i.e. the
+owner approved it as-is), carry all five columns forward unchanged as a
+unit; otherwise (the untouched, still-proposed case — true for all 39 rows
+today) use fresh values from `MAPPING`, identical to today's existing
+behavior. `assignment_id` stays the carry-forward key's complement, not its
+basis — it's keyed by `struct_node_id` specifically because `assignment_id`
+itself is reassigned from a fresh `enumerate(sorted(MAPPING.items()))` every
+run (stable across runs only because `MAPPING`'s key set doesn't change,
+which is exactly the fragility the sketch's own comment already flagged).
+
+**Verification.** Three mutation-test scenarios on a scratch copy of
+`corpus.duckdb` (never the tracked one — the hard constraint on owner
+validation state applies to real data, not a disposable scratch fixture
+used only to prove the carry-forward logic): (1) plain approve (`C3`), (2)
+re-map-and-validate to a different code (`C5`), (3) re-map-then-withdraw,
+leaving `method='owner_override'` but `validated_by/at` back to `NULL`
+(`C6`). Reran the fixed `build_okoz.py` against the fixture with
+`DB_PATH` monkeypatched: all three states survived byte-for-byte, and an
+untouched control row (`C4`) still received fresh `MAPPING` values exactly
+as before. Ran the PRE-fix `build_okoz.py` (via `git show HEAD:` into a
+scratch module) against the same scenario-1 fixture as a negative control:
+confirmed it wipes `C3` back to `(NULL, NULL)`, proving the bug is real
+and the fix is what closes it. Finally reran the fixed script for real
+against the tracked `corpus.duckdb`: output byte-identical to the pre-fix
+run (`39 proposed mappings`, `386/386` articles classified, same 3
+judgment-call rows), and `39/39` rows still carry `validated_by IS NULL AND
+method = 'structural_title_match'` afterward — confirmed zero live change,
+consistent with 2026-11-28's own `[INFO] 39 proposed mapping(s) awaiting
+the owner's validation`. `okoz_assignment`'s schema is unchanged (same 9
+columns), so no `app_hierarchy.py`/`app_llc.py` query needed touching;
+grepped both for `okoz_assignment` anyway as a sanity check (hard
+constraint's own spirit) — only `app_hierarchy.py` references it, same 4
+write sites read above plus its read-only queries, none affected by an
+INSERT-ordering change. Re-ran all
+twelve Cleanup checks against the edited file: clean. `verify_transfer.py`
+green, identical reconciliation-detail section to the pre-fix baseline.
+`corpus.duckdb`'s binary changed (same byte size, `55062528` → `55062528`)
+only in `proposed_at`'s refreshed timestamp — the same cosmetic diff any
+`build_okoz.py` rerun has always produced, not new to this fix.
+
+**Decided against inventing a thirteenth check today.** Considered
+extending `check_param_arity.py` (count-only) to also validate placeholder
+*order* against named columns — e.g. an `INSERT INTO tbl (a, b) VALUES (?,
+?)` call whose bound tuple is `(val_b, val_a)`, same count, wrong position.
+Scoped it far enough to find it's a real gap in principle but a bad fit for
+today: most of this codebase's wide INSERTs bind positional tuples built by
+dict/dataclass unpacking or list comprehensions with no per-element name to
+compare against a column list (`check_param_arity.py`'s own docstring notes
+the same "no attempt to resolve values" discipline), so a provable,
+non-guessing version of this check would have very little surface to apply
+to here — unlike every PRIOR new check on this list, which each had a
+concrete, already-identified blind spot driving it. Left as a Backlog idea
+rather than forced into existence without a real target.
+
+Numbers: 12/12 checks clean (0 new findings); 1 real bug fixed
+(`build_okoz.py`), 3-scenario mutation test + 1 negative control, zero live
+`corpus.duckdb` change; `verify_transfer.py` green.
+
+---
 
 ### 2026-11-28 — Data currency rotation: checked whether two independent hand-ported copies of `citation_extractor`'s list/range grammar had drifted apart — `target_articles()` hadn't (0 drift, new permanent guard), `repeal_clause`'s own locator regex had (missing "hamda", 0 live impact, fixed anyway)
 
