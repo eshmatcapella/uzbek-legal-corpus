@@ -46,55 +46,79 @@ thread closes, fold its outcome into Backlog (if a residual remains) or
 just let the Log entry be the permanent record — don't also keep growing a
 paragraph here.
 
-- **Extractor rotation — current state: ran uniform gold batch 22 (gold_id
-  845-884, seed 20261127), the second uniform regression batch since the
-  novel sampler's pool hit 0/0. 39/40 correct, 1 new known_gap — a real,
-  single-occurrence qism-recall gap (`gold_id` 863, row 46840, Article
-  274): a second, non-adjacent `hamda <ordinal> qism` naming a second part
-  of the SAME article is never looked for once the first qism match
-  succeeds. Gold set 841→881, precision 3373/3382 (99.73%)→3495/3504
-  (99.7%), recall 3373/3401 (99.18%)→3495/3524 (99.2%) — the drop from
-  99.73%/99.18% to 99.7%/99.2% is entirely this one new known_gap record
-  (3 prior-known-gap pairs unchanged), not regression noise; same 9 prior
-  known-gap FP/FN pairs as batch 21, plus this one. Last touched
-  2026-11-27.** Drew via `build_gold_sample.py --n 40 --seed 20261127`
-  (uniform, not `build_gold_sample_novel.py` — the widened-signature novel
-  pool is still 0/0, no corpus update to reopen it). Hand-verified all 40
-  against the raw Uzbek text (3 against the full un-truncated row text,
-  not just the sampled window, where the truncated preview looked
-  ambiguous — the gazette-publication-history parenthetical shape, rows
-  4262/31201, and the `hamda`-qism row itself, 46840). The one real find:
-  `"...ushbu Kodeks 274-moddasi birinchi qismining 1 va 2-bandlarida hamda
-  ikkinchi qismida nazarda tutilgan burchlarni bajarmasa..."` cites Article
-  274 Part One (further qualified to items 1-2, a band-within-qism grain
-  this project already defers elsewhere — see Data currency's
-  `article_amendment.locator` paragraph-within-qism item) AND, via "hamda"
-  ("and also"), Part Two as a whole — `citation_extractor.py` only ever
-  resolves the FIRST qism match in a modda's tail (`_qism_list()`/
-  `_qism_range()`, then a bare `RE_QISM.search()` fallback), so the second,
-  non-adjacent "hamda ikkinchi qismida" is silently dropped. This is a
-  genuinely different shape from the already-fixed RE_QISM_MULTI/
-  RE_QISM_RANGE adjacent list/range forms (`"...ikkinchi, toʻrtinchi
-  qismlari"` / `"...ikkinchi — toʻrtinchi qismlarida"`), which require the
-  ordinals to sit directly together before ONE shared qism/band word, not
-  two full qism phrases joined by "hamda" at the sentence level. Measured
-  corpus-wide with a dedicated script (`measure_hamda_qism.py`, scratchpad
-  — not committed, same precedent as `gold_sample.json`): of 778
-  single-article citations that already have some qism/band attached,
-  exactly 1 has a later `hamda <ordinal> qism/band` in the same tail (no
-  intervening modda/bob number) naming a qism not already captured. Not
-  fixed given the single-occurrence scope — same precedent as the 5 other
-  known_gap records on this list (see Backlog); recorded as a new
-  `gold_citations.json` known_gap record (`gold_id` 863) and a new Backlog
-  bullet with the fix sketch instead. 79/79 self-tests pass;
-  `verify_transfer.py` green; `corpus.duckdb` untouched (gold-set-only
-  change, no pipeline code touched). See Log, 2026-11-27, for the full
-  trace. **Next Extractor rotation**: 3 known_gap items remain open at
-  their own documented single-occurrence scope: `gold_id` 597 (amending
+- **Extractor rotation — current state: instead of another gold batch,
+  re-ran `measure_extractor_recall.py` (the corpus-wide naive-detector
+  recall safety net) as a baseline check and found it was NOT actually
+  clean — "real misses: 20" (article) + "real misses: 6" (chapter), a
+  nonzero count that had apparently sat unexplained and unchanged since at
+  least 2026-11-23 (the last session to print its exact number, while
+  reasoning about something else entirely, and move on without asking why
+  it wasn't 0). Root-caused all 26: not real extractor bugs, but the
+  measurement script itself going stale in two compounding ways relative
+  to `citation_extractor.extract()`'s real internal `_is_stop()` gate. (1)
+  `check_recall()`'s own `cutoff` computation only checked
+  `RE_STOP`/`RE_STOP_ABBR` by hand, never `RE_STOP_KODEKSNING` (gated by
+  `RE_ACT_QUALIFIER` and `doc_type`) — so for every `doc_type='code'` row
+  (21/26 cases) where "mazkur/ushbu Kodeksning N" is the CITING code's own
+  self-reference, genuinely naming a DIFFERENT code than the "Fuqarolik
+  kodeksi" named earlier in the same LexUZ commentary chain (confirmed by
+  hand on rows 7299/21872: "mazkur Kodeksning 65 — 70-moddalari, ...
+  Fuqarolik kodeksining 129 — 131, 134, 138-moddalari" cites TWO different
+  codes' articles side by side in one sentence, not one list), the naive
+  checker kept counting straight through a gap the real extractor already
+  correctly stops at — these were never missed at all; `link_edge` already
+  has the correct citations and nothing else. (2) `check_recall()` never
+  passed `doc_type` to its own `cx.extract()` call (`build_links.py` always
+  does), silently defaulting to the conservative `doc_type=None` behavior
+  regardless of the row's real type — so for the remaining `doc_type='law'`/
+  `'constitution'` rows (rows 11208, 19636, 41405), the real pipeline
+  already correctly recovers the citation (confirmed against `link_edge`
+  directly) but the naive checker's own differently-configured `extract()`
+  call didn't, and flagged an already-correct recovery as a miss. Net: **0
+  live bugs, 100% measurement-tooling artifact** — `corpus.duckdb`,
+  `build_links.py` and `link_edge` (9642 edges, unchanged) were never
+  wrong.
+  **Fixed properly, not patched over**: extracted `extract()`'s private
+  nested `_is_stop(s)` closure into a new public `citation_extractor.is_stop(gap,
+  doc_type)` (same `scan_anchors()` precedent — a single source of truth
+  instead of a second independently-reimplemented copy that can drift
+  again), with `extract()`'s own closure now just delegating to it
+  (behavior-identical: 79/79 self-tests still pass, `verify_transfer.py`
+  still shows 9642 edges). Rewired `measure_extractor_recall.py` to (a)
+  thread the row's real `doc_type` through to both `cx.extract()` calls
+  and (b) compute its `cutoff` by finding each of the three stop regexes'
+  own first match and asking `cx.is_stop()` itself whether it's live,
+  rather than re-deriving the gate condition a second time. Re-ran: **real
+  misses 20→0 (article), 6→0 (chapter)** — `naive_total` dropped 2677→2655
+  / 278→273 (exactly the wrong-code naive hits no longer miscounted),
+  `extracted_total` rose 8598→8600 / 310→311 (exactly the 2 article + 1
+  chapter genuine recoveries from passing `doc_type` correctly), zero
+  change to `windows_by_anchor`'s anchor-kind composition beyond those same
+  rows. `verify_transfer.py`: VERIFICATION PASSED, 79/79 self-tests, 9642
+  edges (byte-identical to this morning's baseline) — confirms the fix
+  touched only measurement tooling, not the real pipeline. `git status`:
+  only `citation_extractor.py` + `measure_extractor_recall.py` changed;
+  `corpus.duckdb`/`build_links.py` untouched. Last touched 2026-11-30.**
+  See Log, 2026-11-30, for the full row-by-row trace.
+
+  Prior state (2026-11-27, now superseded by the bullet above — full
+  detail in that date's Log entry): ran uniform gold batch 22 (gold_id
+  845-884), 39/40 correct, 1 new known_gap (`gold_id` 863, the "hamda"
+  second-qism gap) — gold set 841→881, precision 99.73%→99.7%, recall
+  99.18%→99.2%.
+
+  **Next Extractor rotation**: `measure_extractor_recall.py` is clean
+  again and is now a trustworthy day-over-day regression gate (same role
+  as the twelve Cleanup checks) — run it as the FIRST step of any future
+  Extractor rotation, same as this session did, before reaching for
+  another gold batch; a nonzero "real misses" count is either a genuine
+  new bug or a fresh round of this same staleness class, and both are
+  worth knowing about immediately rather than letting the count sit
+  unexplained for another week. Beyond that: 3 known_gap items remain open
+  at their own documented single-occurrence scope: `gold_id` 597 (amending
   law's own next heading misattributed), `gold_id` 370 ("moddsi" typo),
-  `gold_id` 863 (today's `hamda`-second-qism gap). The uniform sampler can
-  be redrawn with a fresh `--seed` as a repeatable regression check going
-  forward (same role the twelve Cleanup checks play for code quality); the
+  `gold_id` 863 (the `hamda`-second-qism gap). The uniform gold sampler can
+  be redrawn with a fresh `--seed` as a repeatable regression check; the
   novel sampler is still genuinely empty (0/0) and won't move without a
   real corpus update.
 
@@ -1733,6 +1757,173 @@ paragraph here.
 ---
 
 ## Log
+
+### 2026-11-30 — Extractor rotation: ran the recall safety net as a baseline instead of another gold batch, found it quietly non-zero since at least 2026-11-23, root-caused and fixed the measurement tool (not the pipeline) — zero live-corpus change
+
+Rotation: Cleanup last touched 2026-11-29, Data currency 2026-11-28,
+Extractor 2026-11-27 — Extractor was the oldest-touched, so it's next.
+
+**Cold start.** Step 0 fast-forwarded cleanly (detached HEAD at `cc749fe`,
+local `main` branch 6 commits behind it — same benign, already-diagnosed
+pattern the file's own step 0 and the 2026-11-20 Cleanup entry describe;
+`git fetch origin main && git checkout main && git merge --ff-only
+origin/main` resolved it in one step, nothing lost). `git lfs pull` +
+`python3 -m pip install -r requirements.txt` (the documented recipe, not
+bare `pip install`) brought the container up cleanly on the first try.
+Baseline `verify_transfer.py`: PASSED, 79/79 self-tests, 9642 edges.
+
+**Why this angle, not another gold batch.** The 2026-11-27 entry's own
+"Next Extractor rotation" note offered three options: redraw the uniform
+sampler, revisit the (still-0/0) novel sampler, or sweep the 3 remaining
+single-occurrence known_gap items. None of those looked likely to move the
+needle today — the gold set is well past diminishing returns on uniform
+regression batches (2 in a row scoring 40/40 and 39/40), and the 3
+known_gap items are each individually documented as deliberately-deferred,
+single-occurrence, not-worth-generalizing. Read `measure_extractor_recall.py`
+instead — the OTHER standing Extractor regression check, a full-corpus
+naive-vs-real-extractor differential that doesn't need hand-verification —
+as a cheap baseline before picking a direction, on the same logic the
+twelve Cleanup checks already run first every Cleanup rotation. It printed
+**"real misses: 20"** (article-level) and **"real misses: 6"**
+(chapter-level) — NOT zero. `main()`'s own return code (`0 if
+total_misses == 0 else 1`) means this script has been exiting 1 for some
+unknown span of sessions without anyone treating that as worth
+investigating.
+
+**Was this new, or old and ignored?** Grepped DAILY_REVIEW.md's own Log for
+every past "real misses" mention. Every entry at or before 2026-09-04 (this
+script's last major extension, to all three anchor kinds) reports "0 real
+misses". The most recent entry that prints the exact count, 2026-11-23
+(fixing `scan_anchors()` staleness, an unrelated change), reports "same 20
+article-level + 6 chapter-level misses both runs, zero regression" —
+i.e. that session ALSO saw 20+6, confirmed it was unchanged by its own
+edit, and moved on without asking why it wasn't 0 either. So this has been
+sitting at 20+6, unexplained, for at least a week (probably longer — no
+session between 2026-09-04 and 2026-11-23 happens to print the exact
+number either way). Worth recording plainly: this is exactly the kind of
+silent, never-chased-down discrepancy this file's own Cleanup history
+(2026-11-20's stale-HEAD forensics, 2026-11-28's "0 OKOZ validations" near
+miss) keeps finding when someone actually looks — a repeatable check that
+quietly stopped being 0 and nobody asked why.
+
+**Root-causing all 26 (not sampling — read every one).** Dumped the full
+row/field text for all 20+6 flagged `(row_id, field, missing_numbers)`
+tuples directly from the raw parquet (scratchpad script, not committed —
+same precedent as `measure_hamda_qism.py`). Two distinct, compounding
+staleness bugs in `check_recall()`, neither in the real extractor:
+
+1. **Missing `RE_STOP_KODEKSNING` in the naive checker's own `cutoff`.**
+   `extract()`'s internal `_is_stop()` gate has three parts: `RE_STOP`/
+   `RE_STOP_ABBR` unconditionally, then bare `RE_STOP_KODEKSNING`
+   ("kodeksning") gated by `RE_ACT_QUALIFIER` (a "<subject> toʻgʻrisidagi"
+   qualifier) OR `doc_type in (None, "code")` (see citation_extractor.py's
+   own long-standing comment on `RE_STOP_KODEKSNING`, row 29029, from the
+   original `doc_type`-gating fix). `check_recall()`'s `cutoff` computation
+   only ever checked the first part by hand (`RE_STOP.search`/
+   `RE_STOP_ABBR.search` on the window text) — it never knew
+   `RE_STOP_KODEKSNING` existed at all. For every row where the citing
+   document is ITSELF a code (`doc_type='code'`, 22 of the 26 entries,
+   spanning rows 7299, 14900, 21033, 21071, 21291, 21316, 21384, 21715,
+   21793, 21872, 32772, 32794, 40991, 41000, 41093, 43359, 47968 — several
+   rows contribute more than one flagged entry), "mazkur/ushbu Kodeksning
+   N" is LexUZ's own convention for the CITING code's own self-reference —
+   a DIFFERENT code than whatever "Fuqarolik kodeksi" was separately named
+   earlier in the same commentary chain. Confirmed by hand on row 21872
+   (article 195 of
+   some other code, doc_type='code'): `"Qarang: mazkur Kodeksning 65 — 70-
+   moddalari, Oʻzbekiston Respublikasi Fuqarolik kodeksining 129 — 131,
+   134, 138-moddalari..."` — two DIFFERENT codes' articles named side by
+   side in one sentence, not a single list; `link_edge` already correctly
+   carries 129/130/131/134/138 for this row and nothing for 65-70, which is
+   right. Row 29029's single miss (61) is a related but distinct case:
+   "Oʻzbekiston Respublikasi Maʼmuriy javobgarlik toʻgʻrisidagi kodeksning
+   60, 61-moddalari" explicitly names the Administrative Liability Code via
+   the `toʻgʻrisidagi` qualifier — `RE_ACT_QUALIFIER` catches this
+   regardless of `doc_type`, but `check_recall()`'s cutoff never checked
+   `RE_STOP_KODEKSNING` at all, qualified or not, so it missed this gate
+   too. Counting both naive-category lists together, 23 of the 26 flagged
+   entries (18 of 20 article-level, 5 of 6 chapter-level: all of them
+   except rows 11208/19636/41405 below) are this bug: the real extractor,
+   and `link_edge`, already get every one of them right.
+
+2. **Missing `doc_type` on `check_recall()`'s own `cx.extract()` call.**
+   `build_links.py` always passes the row's real `doc_type` (confirmed by
+   grep); `check_recall()` never did, silently defaulting to the
+   conservative `doc_type=None` (same strict behavior as `doc_type='code'`
+   for this specific gate). For the 3 remaining cases where the citing
+   document is `doc_type='law'` or `'constitution'` (rows 11208, 19636,
+   41405), `RE_STOP_KODEKSNING`'s gate should NOT fire (no `toʻgʻrisidagi`
+   qualifier, `doc_type` not in `(None, "code")`) — and doesn't, in the
+   real pipeline: `link_edge` already has article 197 (row 11208, a
+   Constitutional Court resolution citing "ushbu Kodeksning 197-moddasiga"
+   right after "Fuqarolik kodeksining 166-moddasiga" in the same sentence),
+   article 53 (row 19636), and chapter 57 (row 41405, "...Fuqarolik
+   kodeksining 725-moddasiga muvofiq ... ushbu Kodeksning 57-bobi (...)
+   qoidalari boʻyicha belgilanadi", an unqualified `law`-type act genuinely
+   continuing the SAME sentence's citation across an intervening
+   conditional clause). `check_recall()`'s own, differently-configured
+   `extract()` call just never agreed with what the real pipeline already
+   produces.
+
+   Confirmed directly against `link_edge` (not just by re-running
+   `extract()` with the right parameters) for every one of the 26: zero
+   of them have a genuinely absent citation in the built corpus. 0 live
+   bugs; 100% measurement-tooling artifact.
+
+**The fix.** Extracted `extract()`'s private nested `_is_stop(s)` closure
+(captures only `doc_type`) into a new public module-level
+`citation_extractor.is_stop(gap: str, doc_type: str | None = None) -> bool`
+— identical logic, same three-part gate, fully documented inline — with
+`extract()`'s own closure reduced to `def _is_stop(s): return is_stop(s,
+doc_type)`. This is the exact `scan_anchors()` precedent from 2026-11-18
+(see that function's own docstring): a second independent reimplementation
+of this gate is exactly the clone-maintenance risk that fix was built to
+stop recurring, and `measure_extractor_recall.py`'s own bug #1 above is a
+textbook instance of it recurring anyway, just for a different internal
+helper. `citation_extractor.py` 79/79 self-tests pass unchanged (pure
+refactor, `extract()`'s own observable behavior untouched — confirmed via
+the self-test suite and by diffing `verify_transfer.py`'s edge count,
+9642→9642). `pyflakes` clean on both touched files;
+`check_code_clones.py`: same 6 cross-file pairs as the 2026-11-23 baseline
+(now 135 functions, up from 131 purely from code volume — same growth
+pattern that entry itself called out), no new clone risk introduced.
+
+Rewired `measure_extractor_recall.py::check_recall()`: threads the row's
+real `doc_type` through to `cx.extract()` (matching `build_links.py`), and
+replaced the two-regex-by-hand `cutoff` computation with one that finds
+each of `RE_STOP`/`RE_STOP_ABBR`/`RE_STOP_KODEKSNING`'s own first match in
+the window and asks `cx.is_stop()` itself whether it's live, rather than
+re-deriving the gate condition locally a second time — the single-source-
+of-truth fix, not a patch that would just re-encode the same three-part
+logic in a fourth place. `check_qism_band_attachment()` and `load_rows()`
+updated to carry `doc_type` through too, for the same consistency (its own
+`cx.extract()` call was silently under-scoped the same way, though no
+attachment misses were actually hiding behind it — still 0 before and
+after).
+
+**Measured.** Before → after: article-level real misses 20→**0**, naive
+numbers 2677→2655 (-22, exactly the wrong-code hits no longer miscounted),
+extractor numbers 8598→8600 (+2, the 2 genuine `doc_type`-aware
+recoveries), windows-with-a-naive-hit 2329→2329 (unchanged — these windows
+still have OTHER real naive hits, just not the wrong-code ones).
+Chapter-level: real misses 6→**0**, naive 278→273 (-5), extractor 310→311
+(+1), windows 272→268 (-4, windows whose only naive hit was the wrong-code
+one now correctly have none at all). `check_qism_band_attachment`: 676
+checked, 0 misses, unchanged. Re-ran `verify_transfer.py`: **VERIFICATION
+PASSED**, 79/79 self-tests, 9642 edges (byte-identical to this morning's
+baseline), 214 superseded acts, 39 OKOZ mappings still awaiting the
+owner's validation (untouched) — confirms, independently of the recall
+script's own numbers, that nothing in the actually-built corpus moved.
+`git status`: only `citation_extractor.py` and `measure_extractor_recall.py`
+touched; `corpus.duckdb`, `build_links.py`, `gold_citations.json` untouched.
+
+**Decision.** Committing `citation_extractor.py`, `measure_extractor_recall.py`,
+`DAILY_REVIEW.md`. This closes out a silent, week-plus-old false-alarm
+baseline in the project's own second recall safety net, restores it to a
+trustworthy day-over-day gate (exit code 0 again), and removes a
+structural duplication risk (the `_is_stop` gate, now defined in exactly
+one place) rather than just special-casing the 26 symptoms. No gold-set
+change, no pipeline change, no `corpus.duckdb` rebuild needed or done.
 
 ### 2026-11-29 — Cleanup rotation: re-ran all twelve checks clean, then fixed the standing `build_okoz.py` validation-wipe landmine the 2026-11-28 entry had filed to Backlog but left unfixed — broadened the fix beyond its own sketch after reading the real UI write paths
 

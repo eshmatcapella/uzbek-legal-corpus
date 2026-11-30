@@ -741,6 +741,47 @@ def scan_anchors(text: str, *, allow_fk_alias: bool, is_the_code: bool) -> list[
     return _anchors(_blank_naming_parens(text), allow_fk_alias=allow_fk_alias, is_the_code=is_the_code)
 
 
+def is_stop(gap: str, doc_type: str | None = None) -> bool:
+    """Public entry point for callers OUTSIDE this module that need to know
+    whether a gap of text between a clause-anchor's match and a later
+    candidate citation would make `extract()` itself break off scanning --
+    i.e. the exact same three-part stop test `extract()` applies internally
+    (RE_STOP/RE_STOP_ABBR unconditionally, then RE_STOP_KODEKSNING gated by
+    RE_ACT_QUALIFIER and `doc_type`). Factored out 2026-11-30 (see
+    DAILY_REVIEW.md) for the same reason `scan_anchors()` was: found via
+    `measure_extractor_recall.py` reporting a steady, never-explained 20
+    article-level + 6 chapter-level "real misses" baseline (unchanged since
+    at least 2026-11-23) that turned out to be entirely a measurement-tool
+    staleness artifact, not a real recall gap -- `check_recall()`'s own
+    `cutoff` computation only checked RE_STOP/RE_STOP_ABBR, never
+    RE_STOP_KODEKSNING, and never had `doc_type` to gate it with even if it
+    had, so it kept counting naive "N-moddasi" hits past a "mazkur/ushbu
+    Kodeksning ..." gap that the real extractor correctly already stopped
+    at (or, for `doc_type` values other than `code`, incorrectly flagged a
+    hit the real extractor correctly DID recover, since the naive checker's
+    own `extract()` call never passed `doc_type` at all, defaulting to the
+    conservative `None` behavior regardless of the row's real type). Bare
+    `_is_stop` logic, independently reimplemented in a second place, is
+    exactly the clone-maintenance risk this project's own `scan_anchors()`
+    precedent exists to prevent -- see that function's docstring."""
+    # Bare/"ushbu/mazkur/shu" "kodeksning" only means "a different code is
+    # being named" when the citing act genuinely has a code of its own
+    # (`doc_type == "code"`) or the caller hasn't told us `doc_type` at
+    # all (`None`, the conservative old-behavior default) -- UNLESS a
+    # "<subject> toʻgʻrisidagi" qualifier right before it already names a
+    # specific different code explicitly, which always stops regardless
+    # of `doc_type`. See RE_STOP_KODEKSNING's own comment for the full
+    # reasoning and the corpus-wide measurement.
+    if RE_STOP.search(gap) or RE_STOP_ABBR.search(gap):
+        return True
+    m = RE_STOP_KODEKSNING.search(gap)
+    if not m:
+        return False
+    if RE_ACT_QUALIFIER.search(gap[:m.start()]):
+        return True
+    return doc_type is None or doc_type == "code"
+
+
 def extract(text: str | None, *, allow_fk_alias: bool = False,
             is_the_code: bool = False, doc_type: str | None = None) -> list[Citation]:
     if not text:
@@ -748,22 +789,7 @@ def extract(text: str | None, *, allow_fk_alias: bool = False,
     out: list[Citation] = []
 
     def _is_stop(s: str) -> bool:
-        # Bare/"ushbu/mazkur/shu" "kodeksning" only means "a different code is
-        # being named" when the citing act genuinely has a code of its own
-        # (`doc_type == "code"`) or the caller hasn't told us `doc_type` at
-        # all (`None`, the conservative old-behavior default) -- UNLESS a
-        # "<subject> toʻgʻrisidagi" qualifier right before it already names a
-        # specific different code explicitly, which always stops regardless
-        # of `doc_type`. See RE_STOP_KODEKSNING's own comment for the full
-        # reasoning and the corpus-wide measurement.
-        if RE_STOP.search(s) or RE_STOP_ABBR.search(s):
-            return True
-        m = RE_STOP_KODEKSNING.search(s)
-        if not m:
-            return False
-        if RE_ACT_QUALIFIER.search(s[:m.start()]):
-            return True
-        return doc_type is None or doc_type == "code"
+        return is_stop(s, doc_type)
 
     # Scan against a naming-paren-blanked copy (see _blank_naming_parens);
     # `text` itself stays untouched so `_evidence()` can still show the

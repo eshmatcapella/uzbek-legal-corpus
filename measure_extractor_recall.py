@@ -12,9 +12,15 @@ account for every number the naive detector finds in the same citation clause?
 The naive detector is deliberately dumber than the real one — no list/range
 handling — so it undercounts on its own; the check is one-directional (every
 naive hit must be explained by some extracted citation), not a full diff.
-It reproduces the extractor's own exclusion rules (RE_STOP, RE_STOP_ABBR) so
-a naive hit inside another act's own citation (e.g. "FPK 75-moddasi") is not
-flagged as a miss.
+It reproduces the extractor's own exclusion rules via `cx.is_stop()`
+(RE_STOP/RE_STOP_ABBR unconditionally, RE_STOP_KODEKSNING gated by
+RE_ACT_QUALIFIER and the row's own `doc_type`) so a naive hit inside another
+act's own citation (e.g. "FPK 75-moddasi", or a `doc_type='code'` row's own
+"mazkur Kodeksning N-moddasi" self-reference to a DIFFERENT code) is not
+flagged as a miss. Before 2026-11-30 this only checked RE_STOP/RE_STOP_ABBR
+by hand and never passed `doc_type` to `cx.extract()` either — see
+`check_recall()`'s own docstring and DAILY_REVIEW.md 2026-11-30 for the
+20-article/6-chapter false-miss baseline that staleness had been producing.
 
 Where corpus.duckdb already runs the same extractor over both `article_text`
 and `cross_references` (see build_links.py), an earlier hypothesis was that
@@ -70,7 +76,7 @@ RE_NAIVE_BOB = re.compile(r"(\d{1,3})\s*[-–—]\s*bob", re.IGNORECASE)
 def load_rows(con):
     raw = f"read_parquet('{PARQUET}', file_row_number=true)"
     rows = con.execute(f"""
-        SELECT file_row_number, doc_id, article_text, cross_references, amendment_note
+        SELECT file_row_number, doc_id, doc_type, article_text, cross_references, amendment_note
         FROM {raw}
         WHERE regexp_matches(lower(coalesce(article_text,'') || ' ' || coalesce(cross_references,'')
                                    || ' ' || coalesce(amendment_note,'')), 'kodeks|\\bfk\\b')
@@ -87,11 +93,28 @@ def check_recall(rows, alias_docs, naive_re, target_kinds, number_of) -> dict:
     and the self-reference form), using citation_extractor's own
     `scan_anchors()` and the same next-anchor window limit `extract()` uses,
     so a naive hit is always checked against the citation(s) that could
-    actually explain it."""
+    actually explain it.
+
+    The scoping cutoff below calls `cx.is_stop()` -- the exact same
+    three-part stop test (RE_STOP/RE_STOP_ABBR unconditionally, then
+    RE_STOP_KODEKSNING gated by RE_ACT_QUALIFIER and `doc_type`) `extract()`
+    itself applies internally -- rather than re-checking only RE_STOP/
+    RE_STOP_ABBR by hand. Before 2026-11-30 this used the bare two-regex
+    version and never passed `doc_type` to `cx.extract()` either, which
+    together manufactured a steady, wrongly-nonzero "real misses" baseline
+    (20 article-level + 6 chapter-level, unchanged since at least
+    2026-11-23): every one was either (a) a `doc_type='code'` row where
+    "mazkur/ushbu Kodeksning N" genuinely names a DIFFERENT code (the
+    citing code's own self-reference, not the Civil Code) that the real,
+    properly-`doc_type`-aware extractor already correctly excludes, or (b)
+    a `doc_type` of `law`/`constitution` where the naive checker's own
+    `extract()` call, lacking `doc_type`, fell back to the conservative
+    `None` default and incorrectly flagged an already-correct recovery as
+    missed. See DAILY_REVIEW.md 2026-11-30 for the full row-by-row trace."""
     windows = naive_total = extracted_total = 0
     misses = []
     by_anchor: dict[str, int] = {}
-    for row_id, doc_id, art_text, cross_ref, amend in rows:
+    for row_id, doc_id, doc_type, art_text, cross_ref, amend in rows:
         texts = {"article_text": art_text, "cross_references": cross_ref, "amendment_note": amend}
         is_code = doc_id in (cx.DOC_GENERAL, cx.DOC_SPECIAL)
         allow_alias = doc_id in alias_docs
@@ -102,13 +125,23 @@ def check_recall(rows, alias_docs, naive_re, target_kinds, number_of) -> dict:
             anchors = cx.scan_anchors(text, allow_fk_alias=allow_alias, is_the_code=is_code)
             if not anchors:
                 continue
-            citations = cx.extract(text, allow_fk_alias=allow_alias, is_the_code=is_code)
+            citations = cx.extract(text, allow_fk_alias=allow_alias, is_the_code=is_code, doc_type=doc_type)
             for i, (a_start, a_end, kind) in enumerate(anchors):
                 limit = min(a_end + cx.WINDOW, anchors[i + 1][0] if i + 1 < len(anchors) else len(text))
                 window_text = text[a_end:limit]
-                stops = [m.start() for m in
-                         (cx.RE_STOP.search(window_text), cx.RE_STOP_ABBR.search(window_text)) if m]
-                cutoff = min(stops) if stops else len(window_text)
+                # Earliest position where `cx.is_stop()` -- the real stop
+                # test, not a reimplementation of it -- already sees a stop
+                # in the gap up to there. RE_STOP/RE_STOP_ABBR/RE_STOP_KODEKSNING
+                # match starts are exactly the only positions where `is_stop`
+                # can newly become true, so trying each regex's *first* match
+                # (once it's fully included) finds the single earliest cutoff
+                # without scanning every character position.
+                candidates = []
+                for regex in (cx.RE_STOP, cx.RE_STOP_ABBR, cx.RE_STOP_KODEKSNING):
+                    m = regex.search(window_text)
+                    if m and cx.is_stop(window_text[:m.end()], doc_type):
+                        candidates.append(m.start())
+                cutoff = min(candidates) if candidates else len(window_text)
                 scoped = window_text[:cutoff]
                 naive_nums = {int(n) for n in naive_re.findall(scoped)}
                 if not naive_nums:
@@ -139,7 +172,7 @@ def check_qism_band_attachment(rows, alias_docs) -> dict:
     silently dropping the far more common bare "moddasi ..." construction."""
     checked = 0
     misses = []
-    for row_id, doc_id, art_text, cross_ref, amend in rows:
+    for row_id, doc_id, doc_type, art_text, cross_ref, amend in rows:
         texts = {"article_text": art_text, "cross_references": cross_ref, "amendment_note": amend}
         is_code = doc_id in (cx.DOC_GENERAL, cx.DOC_SPECIAL)
         allow_alias = doc_id in alias_docs
@@ -147,7 +180,7 @@ def check_qism_band_attachment(rows, alias_docs) -> dict:
             text = texts[field]
             if not text:
                 continue
-            citations = cx.extract(text, allow_fk_alias=allow_alias, is_the_code=is_code)
+            citations = cx.extract(text, allow_fk_alias=allow_alias, is_the_code=is_code, doc_type=doc_type)
             for c in citations:
                 if c.target_kind != "article" or c.listing != "single":
                     continue
