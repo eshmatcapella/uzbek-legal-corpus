@@ -122,61 +122,69 @@ paragraph here.
   novel sampler is still genuinely empty (0/0) and won't move without a
   real corpus update.
 
-- **Data currency rotation — current state: checked whether `build_links.py`'s
-  two independent hand-ported copies of `citation_extractor`'s list/range
-  grammar had drifted from `RE_CLAUSE`/`_expand`'s own more recent changes
-  (the exact question the 2026-11-25 entry below left open). `target_articles()`
-  (used by `article_amendment`) had NOT drifted — re-derived all 594 amendment
-  clauses fresh from the raw parquet, recomputed via the real `cx.RE_CLAUSE`/
-  `cx._expand`, and diffed against what's actually stored: 10/594 multi-member,
-  0 mismatches, 0 regressions; shipped a permanent `verify_transfer.py` AC7
-  guard (mutation-tested: catches both a truncated multi-member event and a
-  corrupted single-article one). `repeal_clause`'s own separate `target_locator`
-  regex HAD drifted, though: it was "ported" from `RE_CLAUSE`'s list grammar on
-  2026-10-20/2026-11-19 (comma/"va" conjunctions) but never picked up "hamda"
-  as a third conjunction, which `RE_CLAUSE` itself gained 2026-09-15. Measured
-  corpus-wide before fixing: 0/885 repeal items actually use "hamda" to join a
-  modda/qism list today (every live "hamda" near a `repeal_clause` row sits
-  inside the cited act's own title text) — zero live impact, same precedent as
-  several other known_gap-shaped fixes on this list — fixed anyway since it's
-  one more alternative in an existing regex. Rebuilt via `build_links.py` +
-  `build_llc.py` only (not `build_okoz.py` — it never reads `link_edge`/
-  `repeal_clause`, confirmed by grep same as the 2026-10-21 precedent;
-  `okoz_assignment.validated_by`/`validated_at` untouched); `[INFO] 214 acts
-  provably superseded` unchanged, confirming zero live change. Last touched
-  2026-11-28.** See Log, 2026-11-28, for the full trace, including a near-miss
-  (accidentally ran `build_okoz.py` too on the first pass, caught before
-  committing, reverted and redone correctly) now folded into a new Backlog
-  item about `build_okoz.py`'s own `CREATE OR REPLACE TABLE okoz_assignment`
-  always hardcoding `validated_by`/`validated_at` to NULL.
+- **Data currency rotation — current state: followed up the 2026-11-28
+  entry's own "next rotation" pointer — `citation_extractor`'s qism/band
+  ordinal grammar is hand-ported in 3 places (`build_links.py`'s
+  `re_qism_locator`, `verify_transfer.py`'s `re_qism_single_`/
+  `re_qism_list_`) — and checked whether any had the same "hamda"-conjunction
+  drift just fixed in `repeal_clause.target_locator`. Found: 2 of the 3
+  (`build_links.py`'s `re_qism_locator`, `verify_transfer.py`'s
+  `re_qism_single_`) only ever match a SINGLE qism ("55-moddaning birinchi
+  qismi") — no list-conjunction grammar at all, so they were never exposed to
+  this gap class in the first place. The third, `verify_transfer.py`'s
+  `re_qism_list_` (the plural "qismlari" list-form matcher backing the
+  2026-11-22 chronology-override guard), DID have it: ported from
+  `RE_CLAUSE`'s list grammar with only ","/"va" conjunctions, written
+  2026-11-22, six days before `RE_CLAUSE` itself re-confirmed "hamda" as a
+  third conjunction on the `repeal_clause` fix. Measured corpus-wide before
+  fixing: all 5 "qismlari" list-form locators today (articles 55×2, 79, 785,
+  1065) use "va" only, 0 use "hamda" — this guard's own "0 missed" result is
+  unaffected by the fix. But the failure mode was worse than a miscount: a
+  "hamda"-joined qism list would fail `re_qism_list_.match()` OUTRIGHT (the
+  whole locator, not one ordinal), silently dropping that row from the
+  guard's candidate pool entirely — a chronology-override safety net that
+  can't see a real later restatement and reports "0 missed" anyway, the
+  worst kind of false negative for this specific check. Confirmed the gap
+  was real (not vacuous) with a 3-case mutation test: a fabricated
+  "hamda"-joined locator failed the old regex outright and matched + parsed
+  correctly under the new one, alongside the real comma/"va" corpus case
+  passing unchanged under both. Fixed by widening `re_qism_list_` and its
+  downstream ordinal-split regex to accept "hamda" alongside ",/va",
+  matching `RE_CLAUSE` exactly. `verify_transfer.py`: VERIFICATION PASSED,
+  same "0 missed" result, only `verify_transfer.py` changed (no rebuild —
+  this guard reads `article_amendment`, already correct; `corpus.duckdb`/
+  `build_links.py`/`build_okoz.py` untouched). This closes the 3-place audit
+  the 2026-11-28 entry opened: the hand-port drift risk across all 3 qism-
+  ordinal copies is now fully characterized, 1 real (now-fixed) gap found.
+  Last touched 2026-12-01.** See Log, 2026-12-01, for the full trace.
 
-  Prior state (2026-11-25, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): `v_en_amendment_
-  staleness`'s act-number extraction was silently dropping all 25 legacy
-  pre-OʻRQ-numbered amendment events — fixed both extraction sites in
-  `build_links.py`, measured zero live change, shipped a permanent
-  `verify_transfer.py` AC7 guard.
+  Prior state (2026-11-28, now superseded by the bullet above — kept as a
+  one-line pointer, full detail in that date's Log entry): the same
+  "hamda"-conjunction drift, found and fixed in `repeal_clause.target_locator`
+  (0/885 live impact), which is what prompted today's 3-place qism-ordinal
+  audit.
 
-  Prior state (2026-11-22, further back — full detail in that date's Log
-  entry): closed the amending-side `article_amendment.locator` list-locator
-  residual (zero live occurrences, permanent guard shipped) and re-confirmed
-  `repeal_clause` still never targets the Civil Code's own doc_id post the
-  2026-11-19 fix (0/0 overlap).
+  Prior state (2026-11-25, further back — full detail in that date's Log
+  entry): `v_en_amendment_staleness`'s act-number extraction was silently
+  dropping all 25 legacy pre-OʻRQ-numbered amendment events — fixed both
+  extraction sites in `build_links.py`, measured zero live change, shipped a
+  permanent `verify_transfer.py` AC7 guard.
 
-  **Next Data currency rotation**: no residual from this thread. The standing
-  cross-signal technique now has three flavors — a fresh value pairing (10
-  real findings across ~13 pairings tried), auditing an existing signal's own
-  extraction/join logic (2 real findings: 2026-11-16, 2026-11-25), and —
-  new today — auditing whether two independently-hand-ported copies of the
-  SAME grammar have drifted apart (1 real finding: today's `repeal_clause`
-  "hamda" gap). When a fresh value pairing comes back clean, reach for one of
-  the other two angles before assuming the technique is exhausted. A good
-  candidate not yet tried: `citation_extractor`'s qism/band ordinal grammar
-  is itself hand-ported into at least 3 places now (`build_links.py`'s
-  `re_qism_locator`, `verify_transfer.py`'s `re_qism_single_`/`re_qism_list_`)
-  — worth checking all three still agree with each other and with
-  `citation_extractor.ORDINALS` after any future ordinal-vocabulary change,
-  the same "two-copies-drift" shape as today's finding.
+  **Next Data currency rotation**: no residual from this thread — the
+  qism-ordinal 3-place audit is closed. The standing cross-signal technique
+  now has three flavors — a fresh value pairing (10 real findings across
+  ~13 pairings tried), auditing an existing signal's own extraction/join
+  logic (2 real findings: 2026-11-16, 2026-11-25), and auditing whether
+  independently-hand-ported copies of the SAME grammar have drifted apart
+  (2 real findings now: 2026-11-28's `repeal_clause` "hamda" gap, today's
+  `re_qism_list_` "hamda" gap — both the identical drift class, found by
+  deliberately re-checking every known hand-port of the same grammar rather
+  than assuming one fix generalizes). When a fresh value pairing comes back
+  clean, reach for one of the other two angles before assuming the
+  technique is exhausted. No specific candidate queued for next time — pick
+  a fresh value pairing first (the cheapest of the three), or re-scan for
+  any OTHER grammar (beyond qism-ordinals) that's hand-ported in 2+ places,
+  the same meta-pattern that found both "hamda" gaps.
 
 - **Cleanup rotation — current state: re-ran all twelve repeatable checks as
   baseline (zero new findings, zero regressions, see Log for the exact
@@ -1757,6 +1765,115 @@ paragraph here.
 ---
 
 ## Log
+
+### 2026-12-01 — Data currency rotation: finished the qism-ordinal 3-place hand-port audit the 2026-11-28 entry opened — found and fixed a second "hamda"-conjunction drift gap, this time in `verify_transfer.py`'s own `re_qism_list_` chronology-override guard
+
+Session opened with the known cosmetic stale-HEAD pattern (local `main` one
+session behind `origin/main`'s true tip, same mechanism `DAILY_REVIEW.md`'s
+own step 0 and the 2026-11-20 forensic entry document) — `git fetch origin
+main && git checkout main && git merge --ff-only origin/main` resolved it in
+one command, confirmed zero lost work (origin/main already held every commit
+HEAD had). Fresh-container cold start otherwise needed the usual `git lfs
+pull` (already materialized) and `python3 -m pip install -r requirements.txt`
+— note for future sessions: the bare `pip`/`python3` binaries in this
+container resolve to DIFFERENT Python installs (`pip` → 3.13, `python3` →
+3.11), so a bare `pip install` silently installs into the wrong interpreter's
+site-packages and `import duckdb` fails afterward with no obvious cause;
+`python3 -m pip install ...` (already this file's own documented cold-start
+command) sidesteps it by construction — not a new problem, just confirming
+why the documented command matters, not just the package list.
+
+Picked up the rotation: last-touched dates put Data currency due next
+(Data currency 2026-11-28 < Cleanup 2026-11-29 < Extractor 2026-11-30). The
+2026-11-28 entry's own "Next Data currency rotation" note named a specific,
+not-yet-tried angle: `citation_extractor`'s qism/band ordinal grammar is
+hand-ported in 3 places — `build_links.py`'s `re_qism_locator`,
+`verify_transfer.py`'s `re_qism_single_` and `re_qism_list_` — worth checking
+whether any had the same "hamda"-conjunction drift just fixed in
+`repeal_clause.target_locator` (ported from `RE_CLAUSE`'s list grammar before
+"hamda" was added as a third conjunction alongside ","/"va", 2026-09-15).
+
+Checked the three in turn. `build_links.py`'s `re_qism_locator`
+(`^(\d+)-moddaning (ordinal) qismi(?:ning)?$`) and `verify_transfer.py`'s
+`re_qism_single_` (byte-identical pattern, independently written) both only
+ever match a SINGLE ordinal — no list/conjunction grammar at all, so neither
+was ever exposed to this drift class; confirmed by reading both patterns
+directly, no query needed. The third, `verify_transfer.py`'s `re_qism_list_`
+(the plural "qismlari" matcher backing the 2026-11-22 `v_locator_amendment_
+status` chronology-override guard — "does a later list-form restatement
+resolve an earlier single-qism void"), DID have the gap: its conjunction
+group was `(?:,|va)`, written 2026-11-22, six days before the `repeal_clause`
+fix re-confirmed `RE_CLAUSE`'s three-way grammar on 2026-11-28.
+
+Measured corpus-wide before touching anything:
+
+```sql
+SELECT event_id, doc_id, article, amend_date, change_type, locator
+FROM article_amendment WHERE locator ILIKE '%qismlari%'
+```
+
+→ exactly 5 rows (articles 55 ×2, 79, 785, 1065), all `change_type='restated'`,
+all using "va" as the sole conjunction, 0 using "hamda" — this guard's own
+"0 missed" result is unaffected by the fix either way, same zero-live-impact
+shape as the 2026-11-28 `repeal_clause` fix and several other known_gap-class
+fixes on this list.
+
+But the failure mode this gap exposed was worse than a miscount: because
+`re_qism_list_` anchors the WHOLE locator with `^...$`, a "hamda"-joined qism
+list would fail to match at all, not just mis-parse one ordinal — silently
+dropping that entire row from `all_located`, the candidate pool the
+chronology-override guard scans. A chronology-override safety net whose job
+is "catch a later restatement the string-exact partition would otherwise
+miss" must not itself have a blind spot that makes it miss a later
+restatement — the exact shape of bug this guard exists to prevent, just one
+layer up, in the guard's own text-parsing code rather than the data it reads.
+
+Confirmed the gap was real, not vacuous, with a 3-case mutation test against
+both the pre-fix and post-fix regex side by side:
+
+```python
+import re, citation_extractor as cx_
+old_list = re.compile(r'^(?P<art>\d+)-moddaning\s+(?P<ords>(?:(?:' +
+    '|'.join(cx_.ORDINALS) + r')\s*(?:,|va)\s*)+(?:' +
+    '|'.join(cx_.ORDINALS) + r'))\s+qismlari(?:ning)?$', re.IGNORECASE)
+new_list = re.compile(r'^(?P<art>\d+)-moddaning\s+(?P<ords>(?:(?:' +
+    '|'.join(cx_.ORDINALS) + r')\s*(?:,|va|hamda)\s*)+(?:' +
+    '|'.join(cx_.ORDINALS) + r'))\s+qismlari(?:ning)?$', re.IGNORECASE)
+```
+
+| locator | old | new |
+|---|---|---|
+| `"55-moddaning birinchi, ikkinchi va uchinchi qismlari"` (real corpus row) | match, [1,2,3] | match, [1,2,3] |
+| `"55-moddaning birinchi hamda ikkinchi qismlari"` (fabricated) | **no match** | match, [1,2] |
+| `"79-moddaning birinchi, ikkinchi hamda uchinchi qismlari"` (fabricated, mixed) | **no match** | match, [1,2,3] |
+
+The real corpus case is unaffected (proves no regression); both fabricated
+"hamda" cases prove the old regex really did fail outright, and the new one
+both matches and parses the ordinals correctly.
+
+Fixed `verify_transfer.py`: widened `re_qism_list_`'s conjunction group to
+`(?:,|va|hamda)` and the downstream ordinal-split regex (`re.split(r"\s*,\s*
+|\s+va\s+", ...)` → adds `|\s+hamda\s+`) to match, bringing it exactly into
+line with `RE_CLAUSE`'s own grammar. Added an inline comment recording the
+drift, the measurement, and the mutation test, same documentation precedent
+as the 2026-11-28 `repeal_clause` fix.
+
+Re-ran `python verify_transfer.py`: **VERIFICATION PASSED**, same "no
+removed/voided single-qism locator is silently missed by a later list-form
+restatement of the same qism" check still reports 0 missed (as expected —
+zero live impact, confirmed above) — every other check unchanged from this
+morning's baseline. No rebuild needed: this guard only reads
+`article_amendment`, already correct; `corpus.duckdb`, `build_links.py`,
+`build_okoz.py`, `build_llc.py` untouched. `git status`: only
+`verify_transfer.py` changed.
+
+This closes the 3-place qism-ordinal audit the 2026-11-28 entry opened: 2 of
+3 hand-ports were never at risk (single-qism only), the 3rd had the identical
+"hamda" drift and is now fixed — the same two-copies-drift technique's
+second hit in a row (2026-11-28, today), both found by deliberately
+re-auditing every known hand-port of one grammar rather than assuming a
+single fix generalizes. See Active threads for the updated current-state
+bullet and the open "no specific candidate queued" note for tomorrow.
 
 ### 2026-11-30 — Extractor rotation: ran the recall safety net as a baseline instead of another gold batch, found it quietly non-zero since at least 2026-11-23, root-caused and fixed the measurement tool (not the pipeline) — zero live-corpus change
 

@@ -511,12 +511,33 @@ def main() -> int:
         # DAILY_REVIEW.md 2026-11-22 for the full trace. Guards the latent
         # failure mode rather than leaving it only documented here, same
         # precedent as the conflated-norm_id check just above.
+        #
+        # `re_qism_list_`'s own conjunction grammar ("," / "va") was ported
+        # from `RE_CLAUSE`'s list grammar at the time this guard was written
+        # (2026-11-22) but never picked up "hamda" as RE_CLAUSE's third
+        # conjunction (added 2026-09-15; most recently re-confirmed missing
+        # from `repeal_clause.target_locator` on 2026-11-28, same
+        # two-copies-drift class, see DAILY_REVIEW.md). Found 2026-12-01
+        # (Data currency rotation) following up that entry's own "worth
+        # checking all three [qism-ordinal hand-ports] agree" pointer: this
+        # is a THIRD hand-port of the same grammar, and it had the identical
+        # gap. Measured corpus-wide before fixing: all 5 "qismlari" list-form
+        # locators today use "va" only (0 use "hamda") — this check's own
+        # "0 missed" result is unaffected by the fix. But the gap was live
+        # regardless of today's data: a "hamda"-joined qism list would fail
+        # `re_qism_list_.match()` outright (the whole locator, not just one
+        # ordinal), silently dropping that row from `all_located`'s
+        # candidate pool — this guard would then report "no later restatement
+        # found" even when one existed in the text, the exact false-negative
+        # shape a chronology-override guard must not have. Fixed by widening
+        # both the match regex and the ordinal-split below to accept "hamda"
+        # alongside ",/va", matching `RE_CLAUSE` exactly.
         re_qism_single_ = re.compile(
             r"^(?P<art>\d+)-moddaning\s+(?P<ord>" + "|".join(cx_.ORDINALS) +
             r")\s+qismi(?:ning)?$", re.IGNORECASE)
         re_qism_list_ = re.compile(
             r"^(?P<art>\d+)-moddaning\s+(?P<ords>(?:(?:" + "|".join(cx_.ORDINALS) +
-            r")\s*(?:,|va)\s*)+(?:" + "|".join(cx_.ORDINALS) + r"))\s+qismlari(?:ning)?$",
+            r")\s*(?:,|va|hamda)\s*)+(?:" + "|".join(cx_.ORDINALS) + r"))\s+qismlari(?:ning)?$",
             re.IGNORECASE)
         void_single = con.execute("""
             SELECT event_id, doc_id, coalesce(target_article_number, host_article_number),
@@ -541,7 +562,7 @@ def main() -> int:
                 lm = re_qism_list_.match(loc2.strip())
                 if not lm:
                     continue
-                ords = re.split(r"\s*,\s*|\s+va\s+", lm.group("ords"))
+                ords = re.split(r"\s*,\s*|\s+va\s+|\s+hamda\s+", lm.group("ords"))
                 qnums = {cx_._ordinal_index(o) + 1 for o in ords if cx_._ordinal_index(o) is not None}
                 if qnum in qnums:
                     missed_resolutions.append((event_id, doc_id, art, qnum, loc2))
