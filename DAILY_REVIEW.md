@@ -187,38 +187,37 @@ paragraph here.
   the same meta-pattern that found both "hamda" gaps.
 
 - **Cleanup rotation — current state: re-ran all twelve repeatable checks as
-  baseline (zero new findings, zero regressions, see Log for the exact
-  per-check numbers), then fixed the standing `build_okoz.py`/
-  `okoz_assignment` validation-wipe landmine the 2026-11-28 Data currency
-  entry had found and filed to this section's Backlog but left unfixed.
-  The original backlog sketch only proposed carrying forward
-  `validated_by`/`validated_at`; reading `app_hierarchy.py`'s validation
-  page before implementing (not just the sketch) found its "Re-map &
-  validate" action also overwrites `okoz_code`/`method`/`confidence` on the
-  same UPDATE — carrying forward only the two validation columns would have
-  silently snapped a re-mapped-and-validated row back to its original code
-  while still showing it as validated, a worse bug than the one being
-  fixed. Shipped the broader fix: whenever a row's `method` differs from
-  this script's own default (`'structural_title_match'`) or `validated_by`
-  is set, all five owner-reachable columns
-  (`okoz_code`/`method`/`confidence`/`validated_by`/`validated_at`) are read
-  back before the `CREATE OR REPLACE TABLE` and carried through as a unit,
-  keyed by `struct_node_id` (not `assignment_id`, which is reassigned from a
-  fresh `enumerate()` every run); an untouched row still gets fresh values
-  from `MAPPING`, today's unchanged behavior. Mutation-tested all three real
-  write paths on a scratch DB copy (plain approve, re-map-and-validate,
-  re-map-then-withdraw) — each one's state survives a `build_okoz.py` rerun
-  intact; a pre-fix control run on the same scratch fixture confirmed the
-  bug (wiped back to NULL/NULL). Reran for real against the actual
-  `corpus.duckdb`: 39/39 mappings still fully unvalidated
-  (`structural_title_match`, `validated_by`/`validated_at` both NULL),
-  confirming zero live change — there is nothing to lose yet, same as the
-  2026-11-28 finding. `verify_transfer.py` green; no schema change (apps
-  untouched). See Log, 2026-11-29, for the full trace. Last touched
-  2026-11-29.** See Log, 2026-11-26, for the twelfth-check addition this
-  bullet's prior state described (`check_constant_literals.py`, 1 real fix —
-  full detail in that date's Log entry, not repeated here). **Next Cleanup
-  rotation**: re-run all twelve checks; no residual from this thread.
+  baseline (zero new findings, zero regressions), then added a thirteenth —
+  `check_regex_clones.py` — which automates the manual "grep for a hand-ported
+  grammar copy that forgot a conjunction" technique the last two Data
+  currency rotations each used by hand (2026-11-28, 2026-12-01's "hamda"
+  fixes). AST-extracts every `re.compile(...)` pattern codebase-wide
+  (deliberately including same-file pairs, unlike `check_code_clones.py`),
+  renders each to a comparable shape string, and diffs every pair. 105
+  patterns across 25 files; 29 pairs at `--min-ratio 0.65`, all 29 hand-read
+  and classified: 1 pair confirms the 2026-12-01 fix is correctly in sync
+  (`re_qism_locator`/`re_qism_single_`, byte-identical), 8 confirmed
+  deliberately-parallel-by-design, 12 confirmed coincidental shared
+  vocabulary (mostly `parser.py`/`structure_parser.py`'s structural-heading
+  boilerplate), and **2 real gaps newly found**: `RE_SECTION_LIST` and
+  `RE_ROMAN_CHAPTER` (both in `citation_extractor.py`) each hand-port only
+  `,|va` from `RE_CLAUSE`'s three-conjunction (`,|va|hamda`) list grammar,
+  the identical drift class just fixed twice elsewhere. Measured both
+  corpus-wide, restricted to real anchor windows (not a blind grep, which
+  overcounts 39-for-0 on unrelated acts' own headings): **0 in-scope
+  occurrences of either gap today** — not fixed given the measured
+  zero-impact scope, moved to Backlog instead, same precedent as every other
+  known_gap item there. Proved the checker generalizes with a mutation test
+  (a fabricated cross-file identical pair, plus a "hamda"-dropped drifted
+  copy of it, both correctly tagged). `verify_transfer.py` green throughout;
+  zero `corpus.duckdb`/pipeline changes — a new standalone script only. See
+  Log, 2026-12-02, for the full per-pair trace. Last touched 2026-12-02.**
+  See Log, 2026-11-29, for the `build_okoz.py`/`okoz_assignment`
+  validation-wipe fix this bullet's prior state described (full detail in
+  that date's Log entry, not repeated here). **Next Cleanup rotation**:
+  re-run all thirteen checks; no residual from this thread (the 2 gaps found
+  today live in Backlog, not here, since they're zero-impact-today items,
+  same as every other known_gap).
 
   Prior state (2026-11-23, now superseded by the bullet above — kept as a
   one-line pointer, full detail in that date's Log entry): closed the
@@ -628,6 +627,40 @@ paragraph here.
   within qism one (items 1, 2) would still be out of the schema's reach
   even then, same as the single documented paragraph-within-qism case in
   `article_amendment.locator`.
+- **`RE_SECTION_LIST`'s paragraf-list conjunction is narrower than
+  `RE_CLAUSE`'s.** Found 2026-12-02 via the new `check_regex_clones.py`
+  Cleanup check (same-file pair, `RE_CLAUSE`/`RE_SECTION_LIST`, 0.771
+  similarity): `RE_SECTION_LIST` (the chapter+paragraf-list lookahead, e.g.
+  "4-bobining 1, 7-paragraflari") only accepts `,`/`va` between listed
+  paragraf numbers — it never picked up "hamda" as a third conjunction, nor
+  the dash-range form (`RE_CLAUSE`'s own `nums` group supports both, via
+  `_expand()`). A "N-bobining 1 hamda 2-paragraflari" or "...1 — 3-paragraflari"
+  would silently lose every listed paragraf but the one nearest the unit
+  word, the same false-negative shape the two recent "hamda" fixes closed
+  elsewhere. Measured corpus-wide, restricted to real Civil-Code anchor
+  windows (`RE_ANCHOR_CC`/`RE_ANCHOR_SELF`/`RE_ANCHOR_FK`, not a blind
+  text-wide grep — the blind version returns 39 hits, all some other act's
+  own unrelated "N-paragraf" heading, 0 of them a real citation): **0
+  in-scope occurrences of either form today**. Not fixed given the measured
+  zero-impact scope, same precedent as every other known_gap item on this
+  list; if a future corpus update ever produces one, widen
+  `RE_SECTION_LIST`'s `(?:,|va)` group to `(?:,|va|hamda|[-–—]+)` and reuse
+  `_expand()` for the dash-range side, mirroring `RE_CLAUSE` exactly.
+- **`RE_ROMAN_CHAPTER`'s 2-item roman-numeral list has the same narrower
+  conjunction.** Found 2026-12-02, same check (same-file pair,
+  `RE_ROMAN_CHAPTER`/`RE_ROMAN_PART`, 0.686 similarity, which led to
+  re-reading `RE_ROMAN_CHAPTER` directly rather than the pair itself —
+  `RE_ROMAN_PART` is a single-numeral-only pattern and isn't actually the
+  drift risk here). `RE_ROMAN_CHAPTER` ("XVI va XVII bobi") only ever
+  accepts `,`/`va` joining its optional second roman numeral — capped at
+  exactly two items either way, so a third item or a "hamda"-joined pair
+  ("IV hamda V bob") would silently drop to just the first roman numeral.
+  Measured corpus-wide, same anchor-window-restricted method as above: **0
+  in-scope occurrences today**. Not fixed given the measured zero-impact
+  scope; if ever picked up, the 2-item cap itself (not just the conjunction)
+  would need revisiting first — no corpus occurrence has ever needed a
+  3+-item roman-chapter list, per `RE_ROMAN_CHAPTER`'s own original 2026-09-17
+  scoping note just above its definition.
 - **Range citation spanning a superscript boundary loses its middle articles.**
   Found 2026-09-08 while fixing the `doc_id` bug (see Active threads): a
   range like "173 – 1737-moddalari" means "article 173 through its
@@ -1765,6 +1798,123 @@ paragraph here.
 ---
 
 ## Log
+
+### 2026-12-02 — Cleanup rotation: re-ran the twelve repeatable checks as baseline (zero new findings), then automated the manual "hamda hand-port" audit technique itself — added a 13th check, `check_regex_clones.py`, which found 2 more real (currently zero-impact) instances of the same drift class
+
+**Baseline re-run, all twelve repeatable Cleanup checks** (first session since the
+container was last rebuilt — `git lfs pull` + `pip install -r requirements.txt`
+needed first, confirming the pinned-dependency fix from 2026-11-17 still works
+cleanly): `pyflakes *.py` clean; `vulture *.py --min-confidence 60` clean;
+`bandit -r . -x ./articles,./documents,./okoz,./structure` — 58 `B608`/3
+`B311`/1 `B110`, matching the 2026-11-29 baseline exactly (not a regression —
+that entry already explained the 57→58 step as expected drift from new,
+already-safety-checked f-string SQL); `check_sql_bindings.py` 117/117;
+`check_code_clones.py` 135 functions across 24 files, same 6 cross-file pairs;
+`check_fstring_interp.py` 56/56; `check_param_arity.py` 203/203; `check_dead_views.py`
+11/11; `check_dead_columns.py` same 13-flagged set as 2026-11-29's baseline;
+`check_constant_literals.py` clean. Zero new findings, zero regressions.
+`python verify_transfer.py`: **VERIFICATION PASSED — all checks green**
+(unchanged reconciliation detail). `python -m unittest test_transfer_e2e.py`:
+14/14.
+
+**The new angle.** The last two Data currency rotations (2026-11-28, 2026-12-01)
+each found a real bug by hand: `RE_CLAUSE`'s own conjunction set
+(`,`/`va`/`hamda`) is hand-ported into other files' regexes (`build_links.py`'s
+`repeal_clause.target_locator`, `verify_transfer.py`'s `re_qism_list_`), and
+each copy independently forgot to pick up "hamda" when `RE_CLAUSE` itself
+gained it. Both were found by a manual `grep -n "hamda"` sweep of every spot
+that *might* be a hand-port of the same grammar — a real technique, but one
+that only re-runs if a future engineer remembers to, and only as far as they
+think to grep. None of the twelve existing checks can see this shape:
+`check_code_clones.py` AST-diffs whole *function* bodies and explicitly skips
+same-file pairs; a `re.compile(...)` pattern string is one expression, not a
+function, and two of the three real hand-ports found so far
+(`RE_ROMAN_CHAPTER`/`RE_ROMAN_PART` vs `RE_CLAUSE`, found today) sit in the
+*same* file, citation_extractor.py itself.
+
+Built `check_regex_clones.py`: AST-walks every file for every `re.compile(...)`
+call (module-level or local, assigned to a name or not), renders each pattern
+to a comparable "shape string" (literal text kept verbatim; any non-literal
+piece, e.g. `"|".join(ORDINALS)`, collapsed to one `<EXPR>` placeholder so two
+patterns that both splice in "some externally-defined alternation" still line
+up structurally), then diffs every pair — deliberately including same-file
+pairs, unlike `check_code_clones.py`, for the reason above. A SIMILAR-but-not-
+IDENTICAL pair over a non-trivial shared length is the signal: two fragments
+clearly encoding the same grammar that differ somewhere, either a reasoned
+difference or a forgotten parallel fix.
+
+**Measured and hand-verified every flagged pair** (same discipline as
+`check_code_clones.py`'s own debut — a flag is a candidate, not a verdict):
+105 `re.compile()` patterns across 25 files; at `--min-ratio 0.65 --min-len 20`,
+29 pairs. All 29 read and classified:
+- **Confirms the 2026-12-01 fix landed correctly**: `build_links.py`'s
+  `re_qism_locator` and `verify_transfer.py`'s `re_qism_single_` are
+  byte-IDENTICAL (ratio 1.000) — both the single-qism form, which never had
+  any conjunction grammar to begin with, so never exposed to this gap class,
+  exactly as that entry found. `re_qism_single_`/`re_qism_list_` (same-file)
+  and `re_qism_locator`/`re_qism_list_` (cross-file) pairs at 0.733 are the
+  expected single-vs-list variant distance, not drift.
+- **8 pairs confirmed deliberately-parallel-by-design, no gap**: `re_amend_event`
+  (build_links.py) / `re_amend_event_` (verify_transfer.py, 0.850) — identical
+  grammar, named groups dropped in the local copy only, already in sync.
+  `RE_LEADING_PUB_PAREN` / `pub_paren_re` (0.833) — deliberately DIFFERENT by
+  design (one anchored at the window start to detect-and-skip; the other
+  unanchored, used to strip a publication parenthetical anywhere in already-
+  matched evidence for a different check). `measure_extractor_recall.py`'s
+  `RE_NAIVE_MODDA`/`RE_NAIVE_BOB` (0.833) — intentionally parallel per-unit-word
+  naive detectors. `RE_ROMAN_PART`/`RE_ARABIC_BOLIM` (0.734) — intentionally
+  parallel roman/digit `boʻlim` variants, already documented as independently
+  scanned in their own comments. `RE_QISM`/`RE_QISM_RANGE` (0.661) —
+  deliberately different single-vs-range forms. `RE_ANCHOR_CC`/`RE_ANCHOR_SELF`
+  (0.533) and `okoz_parser.py`'s `RE_SEE_ALSO`/`RE_SEE_ALSO_CODE` (0.513) —
+  intentionally paired variants. `build_gold_sample_novel.py`'s
+  `SPACE_BEFORE_UNIT`/`NO_SPACE_UNIT` (0.941) — the two halves of one
+  deliberately near-identical signature feature, not duplicated logic.
+- **12 pairs confirmed coincidental shared vocabulary, not a hand-port risk**:
+  `parser.py`'s six markdown structural-heading patterns
+  (`ARTICLE_HEADING*`/`PART`/`SECTION_ROMAN`/`SUBSECTION_TEXT`/`CHAPTER*`/
+  `PARAGRAPH_DIV`, 0.68-0.83 pairwise) all share the same
+  `^(?:#{1,3}\s+)?\*\*(...)\*\*` bold-heading boilerplate while matching
+  genuinely different keywords (Part/Section/Subsection/Chapter/Paragraph) —
+  same noise class `check_code_clones.py`'s own docstring already describes
+  rejecting for raw-SQL blocks. `structure_parser.py`'s five structural
+  markers (0.52-0.68 pairwise) are the identical boilerplate-sharing shape.
+  `RE_RANGE_PAIR`/`RE_NAIVE_MODDA`/`RE_NAIVE_BOB`, `re_own_modda_marker`/
+  `RE_NAIVE_MODDA`/`RE_NAIVE_BOB`, `actnum_re`/`RE_SECTION_MARK`/`RE_RANGE_PAIR`,
+  `re_qism_unit`/`RE_QISM`, and `SPACE_BEFORE_UNIT`/`NO_SPACE_UNIT`/
+  `RE_QISM_BLOCK` — all coincidental overlap from shared digit/unit-word
+  vocabulary between regexes serving unrelated purposes.
+- **2 REAL, currently zero-impact gaps found** (the actual payoff — see Backlog
+  for both): `RE_CLAUSE`/`RE_SECTION_LIST` (0.771, same file) —
+  `RE_SECTION_LIST`'s own paragraf-list conjunction is `,|va` only, missing
+  both "hamda" and the dash-range form `RE_CLAUSE`'s own `nums` group
+  supports. `RE_ROMAN_CHAPTER`/`RE_ROMAN_PART` (0.686, same file) —
+  `RE_ROMAN_CHAPTER`'s 2-item roman-numeral list is `,|va` only, no "hamda".
+  Measured both corpus-wide, restricted to real anchor windows (using
+  `cx.RE_ANCHOR_CC`/`RE_ANCHOR_SELF`/`RE_ANCHOR_FK` directly, not a blind
+  text-wide grep, which — confirmed by also running the blind version first —
+  overcounts by picking up 39 unrelated acts' own internal "N-paragraf"
+  headings that have nothing to do with a Civil Code citation): **0 in-scope
+  occurrences of either form today**, for both patterns. Not fixed given the
+  measured zero-impact scope, same precedent as every other known_gap item on
+  this file's Backlog; recorded there instead rather than risking a rewrite
+  with no live benefit to show for it.
+
+**Proved the checker generalizes** with a mutation test (scratchpad, not the
+real repo): two files with a byte-identical cross-file pattern pair (correctly
+tagged IDENTICAL), a third pattern that is the first with "hamda" dropped
+(correctly tagged NEAR-DUP at 0.857, both as the cross-file pair and the
+resulting same-file pair) — exactly the real drift shape this project has hit
+twice — and one deliberately unrelated pattern (correctly produced zero pairs
+with it).
+
+**Verification.** `pyflakes check_regex_clones.py` clean; `vulture` clean.
+Zero `corpus.duckdb`/pipeline changes — this is a new standalone analysis
+script only, confirmed via `git status` (only `check_regex_clones.py` +
+`DAILY_REVIEW.md` touched). `python verify_transfer.py`: **VERIFICATION
+PASSED** (re-confirmed after adding the script, identical output to this
+morning's baseline). Now a 13th repeatable Cleanup check; next rotation should
+re-run all thirteen.
 
 ### 2026-12-01 — Data currency rotation: finished the qism-ordinal 3-place hand-port audit the 2026-11-28 entry opened — found and fixed a second "hamda"-conjunction drift gap, this time in `verify_transfer.py`'s own `re_qism_list_` chronology-override guard
 
