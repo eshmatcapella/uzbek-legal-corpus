@@ -18,8 +18,11 @@ Two different scopes, on purpose:
   - PRECISION is scored per-anchor: recompute exactly the citations THIS
     anchor occurrence produces (same position-bounded partition
     build_gold_sample.py itself uses: [anchor_start, next_anchor_start or
-    anchor_end+WINDOW)) and compare against "expected". A citation this
-    anchor produces that isn't expected is a false positive.
+    end-of-text)) and compare against "expected". A citation this
+    anchor produces that isn't expected is a false positive. (Until
+    2026-12-03 this was capped at anchor_end+WINDOW too; removed in lockstep
+    with the same cap's removal from citation_extractor.py's own scan --
+    see that fix's comment for why.)
   - RECALL is scored against the FULL field text's extract() output, not
     just this anchor's bucket. Lesson from 2026-09-17 (see DAILY_REVIEW.md):
     a per-anchor window's local bucket is a *display* slice, not proof of a
@@ -118,7 +121,7 @@ def main() -> int:
             continue
 
         idx = anchors.index((a_start, a_end, kind))
-        limit = min(a_end + cx.WINDOW, anchors[idx + 1][0] if idx + 1 < len(anchors) else len(text))
+        limit = anchors[idx + 1][0] if idx + 1 < len(anchors) else len(text)
         window_text = text[max(0, a_start - 20):limit]
         if window_text != rec["window"]:
             drift.append((rec["gold_id"], "window text changed"))

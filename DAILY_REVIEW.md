@@ -46,8 +46,141 @@ thread closes, fold its outcome into Backlog (if a residual remains) or
 just let the Log entry be the permanent record — don't also keep growing a
 paragraph here.
 
-- **Extractor rotation — current state: instead of another gold batch,
-  re-ran `measure_extractor_recall.py` (the corpus-wide naive-detector
+- **Extractor rotation — current state: drew uniform gold batch 23 (seed
+  20261203, gold_id 885-924, not yet merged — see this bullet's own "Next"
+  pointer) as the day's starting point, per the prior rotation's own
+  guidance. Hand-reading it surfaced something much bigger than a routine
+  batch: `gold_id` 0 (row 42229) showed a Civil Code citation list silently
+  falling back to a bare `act` citation for no apparent reason, and tracing
+  it found `citation_extractor.py`'s `extract()` had carried a flat
+  `WINDOW=260` character cap on its own main `RE_CLAUSE.finditer(window)`
+  scan since the module's introduction — a SEPARATE, more fundamental bug
+  than the already-fixed 2026-11-12 qism-tail-truncation issue (that one
+  re-sliced an already-matched citation's own 60-char tail; this one bounds
+  whether `RE_CLAUSE` ever reaches a later clause AT ALL, regardless of
+  `hard_limit`, the next-anchor/end-of-text boundary that was already the
+  correct stopping point). A single stray note in the Backlog (2026-09-04,
+  under the now-fixed qism-tail item: "an unrelated pre-existing truncation
+  limit not worth widening for one row") had flagged this exact cap three
+  months ago and been dropped on a 1-row measurement — never re-measured at
+  the scale this session found.
+
+  **Measured corpus-wide before touching anything**: monkey-patched
+  `citation_extractor.WINDOW` from an external script (no file edit needed
+  to probe it) and diffed every candidate row/field's `extract()` output
+  under `WINDOW=260` vs. unbounded (bound only by `hard_limit`): **103
+  (row, field) pairs change, +674 citations, -73 (all a superseded `act`
+  fallback, not a real loss)**. Hand-verified a stratified sample spanning
+  the full size range (+284 down to +1) against the raw text before
+  concluding it was safe to ship: the single largest case, row 11778
+  (+284!), is NOT a runaway false-positive drift into unrelated text as its
+  size alone might suggest — it is one genuinely continuous, 283-article
+  Civil Code terminology-harmonization amendment (a single "qonun
+  hujjatlari"→"qonunchilik" substitution repeated across nearly every
+  article), correctly bounded by `hard_limit` at the true end of the
+  document (its only other anchor is ~10,500 chars away); every article
+  number recomputed for it falls inside [1, 1194], none drift into a
+  different code. Several more (row 45007 +18, row 46795 +43, row 46925
+  +22, row 46668 +9, row 46663 +7, ...) are the Civil Code's own long
+  "LexUZ sharhi" cross-reference commentary — a single uninterrupted
+  comma/dash-range list of real CC articles that simply runs past 260
+  chars before the NEXT anchor, with no different-act mention anywhere in
+  between (`_is_stop()`'s existing gap-check, unchanged by this fix, still
+  correctly gates every genuine different-act transition — it was never
+  the thing providing safety here; the flat 260 cap added none beyond it).
+
+  **Shipped**: `citation_extractor.py`'s scan `limit` is now just
+  `hard_limit` — the `WINDOW` constant, now referenced nowhere in this
+  module, was deleted outright rather than left as dead code. Four other
+  scripts (`gold_sampling.py`, `score_gold.py`, `measure_extractor_recall.py`,
+  `build_gold_sample_novel.py`) each independently hand-ported this exact
+  `min(a_end + cx.WINDOW, hard_limit)` formula for their own window/
+  signature bounding — the identical hand-port-drift risk
+  `check_regex_clones.py` watches for regexes, just for a numeric formula
+  instead; updated all four in lockstep (three to drop the `WINDOW` term
+  entirely, matching the real scan; `build_gold_sample_novel.py`'s
+  signature-span use is a deliberately DIFFERENT, flat, non-`hard_limit`-
+  bounded span by design — given a new `SIGNATURE_SPAN = 260` local
+  constant instead, fixed at the old value so no existing novel-signature
+  history in `gold_citations.json` retroactively reclassifies). `link_edge`:
+  9642 → 10200 edges (**+558**); General Part coverage 372/386 → 383/386
+  cited, 285 → 319 with a realizing act below the Code; `llc_implementing_act`
+  tier-3 `cites_cc_foundation` 64 → 75 acts.
+
+  **A second, real false-positive class surfaced while hand-verifying the
+  674 additions**, not a regression this fix introduced but one it exposed
+  by reaching text the old 260-char cap had always hidden: a bare (no
+  genitive suffix) "`<N>`-modda." immediately before a sentence-ending
+  period is the CITING document's own next top-level amending-instruction
+  heading ("5-modda. Oʻzbekiston Respublikasining ... Qonuniga ..." =
+  "Article 5 [of this decree]. [Amendments to a DIFFERENT law follow]"),
+  not a Civil Code citation — the exact same shape the pre-existing `gold_id`
+  597 known_gap had already documented at a measured 1-occurrence scope
+  back on 2026-10-27 (deferred then as "too noisy to stop on unconditionally
+  alone"). Measured precisely this time (of 95 corpus-wide bare-suffix
+  `modda` matches, 48 sit directly before a period): 46 are genuine
+  own-document headings, confirmed every one by hand (46/46 immediately
+  introduce a dated "qabul qilingan" act or "Ushbu/Mazkur Qonun"); 2
+  (`gold_id` 569/570, row 4761) are NOT headings despite the identical
+  bare+period shape — a 179KB tabular registry document (`doc_type`=
+  `decree`) writes each row as "`<act name>` `<agency>` `<SERIAL NUMBER>`.
+  `<N>`-modda. `<title>`", where the period belongs to the row's own serial
+  number, not a finished sentence, and "`<N>`-modda." genuinely names the
+  real provision that row is about — caught by checking what PRECEDES the
+  match (a bare digit-run + period = a registry row's own serial; anything
+  else = a real heading) rather than trusting the bare+period shape alone;
+  1 more (row 53690) is a real citation LexUZ simply wrote without the
+  expected "-si" suffix, indistinguishable from a heading by either signal
+  — accepted as a measured, single-occurrence regression (same precedent as
+  every other 1-occurrence item here) rather than built around. Shipped as
+  a new public `citation_extractor.is_own_heading(text, modda_start,
+  modda_end)` (same public-helper-not-a-second-copy precedent as `is_stop()`/
+  `scan_anchors()`), called from `extract()`'s own modda branch and
+  mirrored in `measure_extractor_recall.py`'s naive detector (without the
+  mirror, the 46 suppressed headings would report as false "real misses").
+  Net `link_edge` effect folded into the +558 above (re-measured after
+  each refinement, not stacked blindly). This closes `gold_id` 597's
+  known_gap for real (`verdict` `known_gap` → `correct`) and opens exactly
+  one new one at `gold_id` 87 (row 38279): recovering article 386 there
+  exposed `RE_STOP`'s existing bare-capitalized-"Qonun" heuristic
+  false-triggering on a QUOTED sentence's own first word (capitalized by
+  sentence-initial position, not because a specific law is named),
+  dropping 3 further real citations (497/504/565) in the same enumerated
+  list — see Backlog, Extractor recall/precision, for the full measurement;
+  not fixed today (1 hand-verified occurrence, 4 more unverified
+  candidates), and cross-referenced into the pre-existing `RE_STOP`
+  break-vs-continue backlog item, which predicted exactly this shape.
+
+  **Reconciled `gold_citations.json` against both fixes together** (not
+  just the window-cap diff — a second full before/after pass per gold
+  record's own exact anchor bucket, comparing against the TRUE original
+  extractor via a git-checked-out copy, was needed to catch effects the
+  heading-fix had on text already reachable before today, like `gold_id`
+  597/569/570/87 above, that the window-only diff couldn't see): regenerated
+  the stored `window` text for all 468 records whose own anchor-to-next-
+  anchor span grew (mechanical, no `expected` change), and hand-verified a
+  real `expected` correction for the 24 records whose own specific
+  anchor bucket gained or lost a citation (`gold_id` 2, 23, 26, 87, 89, 97,
+  110, 117, 191, 239, 348, 405, 483, 597, 613, 620, 630, 688, 705, 785,
+  829, 837, 874, 881 — each dated and explained inline in its own `notes`).
+  `score_gold.py`: **0 drift (881/881 scored)**, precision 3612/3620
+  (99.8%), recall 3612/3644 (99.1%) — up from the pre-fix session's
+  3495/3504 (99.7%) / 3495/3524 (99.2%) on the smaller, pre-fix-reachable
+  scope. Remaining mismatches are exactly the pre-existing documented
+  known_gap cluster (`gold_id` 194/195/196/295/379/451/623, `gold_id` 370,
+  `gold_id` 863) plus the one newly-opened `gold_id` 87 above — zero
+  unexplained noise. `verify_transfer.py`: **VERIFICATION PASSED**, 79/79
+  self-tests; `test_transfer_e2e.py` 14/14; all 8 Cleanup checks clean;
+  both apps' own `link_edge`/`v_realization`/`v_llc_realization` queries
+  smoke-tested directly against the rebuilt `corpus.duckdb` (no schema
+  change, so no app code touched). Batch 23 itself was NOT merged as a
+  gold batch today — superseded by the investigation it triggered; see
+  this bullet's own "Next" pointer. Last touched 2026-12-03.** See Log,
+  2026-12-03, for the full trace.
+
+  Prior state (2026-11-30, now superseded by the bullet above — kept as a
+  one-line pointer, full detail in that date's Log entry): re-ran
+  `measure_extractor_recall.py` (the corpus-wide naive-detector
   recall safety net) as a baseline check and found it was NOT actually
   clean — "real misses: 20" (article) + "real misses: 6" (chapter), a
   nonzero count that had apparently sat unexplained and unchanged since at
@@ -107,20 +240,20 @@ paragraph here.
   second-qism gap) — gold set 841→881, precision 99.73%→99.7%, recall
   99.18%→99.2%.
 
-  **Next Extractor rotation**: `measure_extractor_recall.py` is clean
-  again and is now a trustworthy day-over-day regression gate (same role
-  as the twelve Cleanup checks) — run it as the FIRST step of any future
-  Extractor rotation, same as this session did, before reaching for
-  another gold batch; a nonzero "real misses" count is either a genuine
-  new bug or a fresh round of this same staleness class, and both are
-  worth knowing about immediately rather than letting the count sit
-  unexplained for another week. Beyond that: 3 known_gap items remain open
-  at their own documented single-occurrence scope: `gold_id` 597 (amending
-  law's own next heading misattributed), `gold_id` 370 ("moddsi" typo),
-  `gold_id` 863 (the `hamda`-second-qism gap). The uniform gold sampler can
-  be redrawn with a fresh `--seed` as a repeatable regression check; the
-  novel sampler is still genuinely empty (0/0) and won't move without a
-  real corpus update.
+  **Next Extractor rotation**: run `measure_extractor_recall.py` first as
+  always (still a trustworthy regression gate — today's own fix was kept
+  in lockstep with it specifically so it stays that way). Two concrete
+  follow-ups this session opened, either a fair pick: (1) hand-check the 4
+  unverified candidate rows for the new `gold_id` 87 quoted-"Qonun"
+  false-stop (6888, 11799, 27079, 41274 — see Backlog) to see if the same
+  3-article-loss shape repeats; (2) draw a fresh uniform gold batch (batch
+  23's own sample, seed 20261203, was superseded by today's investigation
+  before it got merged — a fresh draw costs nothing). 2 known_gap items
+  remain open at their own documented single-occurrence scope: `gold_id`
+  370 ("moddsi" typo), `gold_id` 863 (the `hamda`-second-qism gap); `gold_id`
+  597 closed today. The uniform gold sampler can be redrawn with a fresh
+  `--seed` as a repeatable regression check; the novel sampler is still
+  genuinely empty (0/0) and won't move without a real corpus update.
 
 - **Data currency rotation — current state: followed up the 2026-11-28
   entry's own "next rotation" pointer — `citation_extractor`'s qism/band
@@ -407,9 +540,16 @@ paragraph here.
   citing act, newly enters `llc_implementing_act`'s `cites_cc_foundation`
   tier-3 set (63→64 acts) via the recovered article-53 edge. See Log,
   2026-11-21, for the full trace.
-- **An amending/omnibus law's own next sequential article heading can be
+- ~~**An amending/omnibus law's own next sequential article heading can be
   misattributed to the Civil Code — a NEW false-positive class, not a grain
-  loss.** Found 2026-10-27 via batch 15 (gold_id 597, row 24979): the anchor
+  loss.**~~ **FIXED 2026-12-03** (Extractor rotation, as a byproduct of the
+  WINDOW-cap-removal fix in Active threads — see that entry and Log,
+  2026-12-03, for the full corpus-wide measurement: 46 real occurrences
+  fixed corpus-wide, not just this row, via a general `is_own_heading()`
+  check rather than this bullet's own narrower word-substitution framing).
+  `gold_id` 597 corrected from `known_gap` to `correct` in place. Original
+  finding, for the record: found 2026-10-27 via batch 15 (gold_id 597, row
+  24979): the anchor
   "Fuqarolik kodeksida" appears only inside a textual word-substitution
   instruction ("...“Fuqarolik kodeksida” degan soʻzlar “qonun
   hujjatlarida” degan soʻzlar bilan almashtirilsin" — "the words 'in the
@@ -438,6 +578,33 @@ paragraph here.
   number" would likely isolate this shape without new false negatives —
   worth re-testing against a larger sample if more instances turn up.
   Recorded as a permanent known_gap.
+- **A quoted inserted sentence's own first word can be a capitalized bare
+  "Qonun" by sheer sentence-initial position, false-triggering `RE_STOP`'s
+  specific-named-act heuristic and silently dropping every later citation in
+  the same list.** Found 2026-12-03 (`gold_id` 87, row 38279), as a direct
+  instance of the `RE_STOP` break-vs-continue design tension already flagged
+  below: an omnibus amending law inserts the same new, unnumbered qism into
+  4 different Civil Code articles (386, 497, 504, 565) via 4 enumerated list
+  items, each one's inserted text opening with the identical quoted phrase
+  "“Qonun hujjatlarida belgilangan tartibda ...”" ("in the manner established
+  by legislative acts" — the generic phrase, not a specific law, capitalized
+  here only because it opens a new quoted sentence). `RE_STOP`'s bare-`Qonun`
+  heuristic (shipped 2026-09-05, case-sensitive specifically because a
+  capital almost always names a specific act) can't tell this apart from a
+  genuine named-act capital; once it fires on the first list item's own copy
+  of the phrase, the project's own deliberate break-not-continue scanning
+  (see below) drops every item after it in the same window — article 386
+  (the first item) is recovered, 497/504/565 are not. Measured corpus-wide:
+  9 anchor windows have a capitalized "Qonun" directly after an opening quote
+  mark; this row is the only one hand-verified so far (3 real citations
+  lost); 4 more (rows 6888, 11799, 27079, 41274) have a modda-shaped match
+  somewhere after their own trigger and are plausible candidates but
+  UNVERIFIED. Not fixed given the single hand-verified occurrence, same
+  precedent as every other item here; if picked up, the fix likely needs to
+  distinguish a quote-opened sentence-initial capital from a genuine
+  named-act capital, not just case-sensitivity alone — hand-check the other 4
+  candidate rows first. `gold_id` 87 corrected in place (verdict `correct` →
+  `known_gap`, `expected` now the true 4-article list). See Log, 2026-12-03.
 - ~~**LexUZ misspells "paragrafi" as "paragrifi" in one row — chapter+section
   grain silently lost.**~~ **FIXED 2026-11-02** (`gold_id` 52 corrected to
   `correct` in place that day, via gold batch 17 independently re-finding
@@ -591,7 +758,16 @@ paragraph here.
   that would break if a future corpus update introduced a window shaped like
   "[Code citation A] ... [other act mention] ... [Code citation B, still
   clearly the Code's]" — worth re-checking this same way after any large
-  corpus update, rather than assuming it still holds.
+  corpus update, rather than assuming it still holds. **That exact shape
+  turned up 2026-12-03** (`gold_id` 87, see Extractor recall/precision
+  above) — not from a corpus update, but from the WINDOW-cap-removal fix
+  reaching far enough to expose it: a false `RE_STOP` trigger (a quoted
+  sentence's own capitalized first word misread as a named-act announcement)
+  mid-window drops 3 real, later Code citations in the same anchor. The
+  552-window 2026-09-12 measurement stands for what it checked; this is a
+  new instance the next large-window-reach change should be re-checked
+  against the same way, not assumed fixed by today's narrower gold_id 87
+  note alone.
 - **A second, non-adjacent "hamda `<ordinal>` qism/band" naming a second
   part of the SAME already-cited article is never looked for.** Found
   2026-11-27 via uniform gold batch 22 (`gold_id` 863, row 46840, the Civil
@@ -1798,6 +1974,250 @@ paragraph here.
 ---
 
 ## Log
+
+### 2026-12-03 — Extractor rotation: found and fixed a 3-month-old flat WINDOW=260 cap on the main citation scan (not just the already-fixed qism-tail lookup), +558 link_edge; a second, genuine false-positive class surfaced and got its own fix; closed the gold_id 597 known_gap, opened gold_id 87
+
+**Session start**: git state normalized per the file's own step 0 — `git fetch
+origin main` showed `origin/main` one commit ahead of the locally cached ref
+(HEAD was correctly detached at the true tip, `git checkout main && git merge
+--ff-only origin/main` fast-forwarded cleanly) — the documented stale-ref
+pattern, not lost work; confirmed before reading anything else. Environment:
+`git lfs pull` for the parquet, `pip install duckdb` (into the right of two
+installed Pythons — `pip`'s default resolved to 3.13, `python` to 3.11; `python
+-m pip install` fixed it). `verify_transfer.py` baseline: green, 9642 edges.
+`measure_extractor_recall.py` baseline: 0 real misses both levels — the
+2026-11-30 fix's regression gate held.
+
+**Rotation order**: Extractor last touched 2026-11-30, Data currency
+2026-12-01, Cleanup 2026-12-02 — Extractor's turn. Followed the prior
+session's own "Next Extractor rotation" pointer: ran the recall gate first
+(clean), then drew a fresh uniform gold batch (23rd, seed 20261203, n=40,
+`build_gold_sample.py`) as the repeatable regression check that pointer
+recommended over another signature-stratified draw (the novel sampler is
+still exhausted, 0/0).
+
+**Hand-reading batch 23 is where today's real work started.** `gold_id` 0
+(row 42229, `cross_references`): "...Fuqarolik kodeksining 14, 15, 324—339,
+985, 989 va 990, Oʻzbekiston Respublikasining “Tadbirkorlik faoliyati
+erkinligining kafolatlari toʻgʻrisida”gi Qonunining 38-moddasiga, ..." —
+`extract()` returned a bare `act` citation, dropping a 20-article list
+(14,15,324-339,985,989,990) in plain sight. The SAME list, phrased with its
+own "-moddalariga" suffix instead of a bare trailing comma, appears
+elsewhere in the corpus (row 35807, `gold_id` 10) and extracts perfectly —
+so this specific row's own list genuinely lacks a unit-word suffix (a
+one-off LexUZ omission, confirmed at exactly 1 corpus-wide occurrence of
+this literal string) — but trying to understand WHY extraction gave up
+entirely rather than at least resolving a bare-act fallback at the right
+position led to inspecting `extract()`'s own windowing, and from there to
+the `WINDOW=260` constant.
+
+**The bug**: `limit = min(a_end + WINDOW, hard_limit)` — `hard_limit` (the
+next anchor's own start, or end of text) was already the correct boundary
+for "never scan past where the NEXT anchor's own numbers begin"; the flat
+`+260` term additionally capped it far short of that whenever the next
+anchor was more than 260 chars away (or didn't exist at all). `RE_CLAUSE.
+finditer(window)` simply never reached anything past that artificial cutoff,
+regardless of whether a different act had been named in between (that
+check, `_is_stop()`, operates per-match on the gap before it — unrelated to
+and unaffected by this fix). This is a different, more fundamental bug than
+the 2026-11-12 "qism/band tail-window truncation" fix: that one re-sliced an
+already-MATCHED citation's own 60-char tail using the same flawed formula;
+this one gates whether `RE_CLAUSE` ever sees a LATER clause at all. A single
+line in the Backlog (under that now-fixed item, dated 2026-09-04) had
+flagged this exact cap in passing — "an unrelated pre-existing truncation
+limit not worth widening for one row" — and been dropped on the strength of
+a 1-row glance, never re-measured at corpus scale until today.
+
+**Measured before touching anything**: monkey-patched `citation_extractor.
+WINDOW` from a throwaway script (module globals are looked up at call time,
+not import time, so this needed no file edit to probe) and diffed every one
+of 10,348 candidate rows' `extract()` output under `WINDOW=260` vs.
+`WINDOW=1_000_000` (i.e., bound only by `hard_limit`, already the correct
+boundary): **103 (row, field) pairs change, +674 citations, -73** (every
+removal is a now-superseded bare `act` fallback, not a real loss — once any
+real clause is found, `produced=True` suppresses the fallback that used to
+fire alone).
+
+**Verified the biggest cases by hand before trusting the diff at all** —
+this was the main risk: a window bound only by "the next anchor, or end of
+text" could, in principle, run for thousands of characters through
+completely unrelated material if a document mentions the Code only once.
+Read the full raw text for every case above +5: row 11778 (+284, by far the
+largest) is a single 34KB omnibus law whose ENTIRE tail past its one
+"Fuqarolik kodeksi" anchor (~10,500 chars to end of text, no other anchor)
+turns out to be one continuous, genuine "qonun hujjatlari"→"qonunchilik"
+terminology-harmonization amendment touching nearly every Civil Code
+article in sequence — recomputed article numbers all fall in [1, 1194],
+none drift into a different code; row 45007 (+18) and row 46795 (+43),
+46925 (+22), 46668 (+9), 46663 (+7), 43296, 46637, 46664 are all the Code's
+own long "LexUZ sharhi" cross-reference commentary — one uninterrupted
+comma/dash-range article list that simply runs past 260 chars with no
+different-act mention anywhere in it. `_is_stop()`'s existing gap-check,
+completely unchanged by this fix, is what actually prevents drift into
+unrelated acts (confirmed directly on row 33958, a 41KB judicial-guidance
+Plenum resolution with 50 separate `FKning` anchors spread throughout,
+widely-spaced gaps correctly still bounded by it) — the flat 260 cap was
+never providing safety beyond `hard_limit`, only false negatives.
+
+**Shipped the core fix**: `citation_extractor.py`'s scan `limit` is now
+`hard_limit`, full stop. The `WINDOW` constant — now referenced nowhere in
+this module — was deleted outright, not left as dead code with a comment.
+Four OTHER files had each independently hand-ported the identical
+`min(a_end + cx.WINDOW, hard_limit)` formula for their own window/signature
+bounding (`gold_sampling.py`, `score_gold.py`, `measure_extractor_recall.py`,
+`build_gold_sample_novel.py`) — the same hand-port-drift risk class
+`check_regex_clones.py` watches for regex grammars, just for a numeric
+formula instead, and one this project hadn't named as a risk before today.
+Updated all four in lockstep: three to drop `+WINDOW` entirely (matching
+`extract()`'s real new bound exactly, so their own "window" displays and
+cutoff computations never silently fall out of sync with what `extract()`
+actually scans); `build_gold_sample_novel.py`'s two signature functions use
+a DIFFERENT, deliberately flat (never `hard_limit`-bounded) span by design
+— `cx.WINDOW` had just been convenient to reuse for that unrelated purpose,
+not a correctness dependency — given its own local `SIGNATURE_SPAN = 260`
+constant instead, pinned at the old value specifically so no existing
+signature in `gold_citations.json`'s own batch history retroactively
+reclassifies.
+
+**A second, genuine false-positive class surfaced while hand-verifying the
+674 additions** — not something today's fix introduced, but something it
+exposed by reaching text the old 260-char cap had always hidden entirely
+behind a harmless `act` fallback. Of 95 corpus-wide bare-suffix (no
+genitive) "modda" matches, 48 sit directly before a sentence-ending period.
+Classified all 48 by hand: a bare "`<N>`-modda." immediately before a
+period is almost always the CITING document's own next top-level
+amending-instruction heading ("5-modda. Oʻzbekiston Respublikasining ...
+Qonuniga ..." = "Article 5 [of this decree]. [Amendments to a DIFFERENT law
+follow]"), not a citation — 46 of 48 confirmed this way (every one
+immediately introduces a dated "qabul qilingan" act or "Ushbu/Mazkur
+Qonun"). This is the EXACT shape the pre-existing `gold_id` 597 known_gap
+(found 2026-10-27, deferred then at a measured 1-occurrence scope as "the
+empty-suffix signal alone is too noisy to stop on unconditionally") had
+already documented and proposed a heuristic for — today's fix generalizes
+past that one row's own word-substitution framing to the simpler, more
+general "bare + period" signal, and the scale (46, not 1) crosses this
+project's own fix-it-now threshold the same way the chapter+parenthetical
+list fix did back on 2026-10-27.
+
+Two of the 48 are NOT headings despite the identical shape (`gold_id`
+569/570, row 4761): a 179KB tabular registry document (`doc_type='decree'`,
+an act-by-act, provision-by-provision inventory of which government agency
+administers which law) writes each row as "`<act name>` `<agency>`
+`<SERIAL NUMBER>`. `<N>`-modda. `<title>`" — the period belongs to the
+row's own serial number, not a finished sentence, and "`<N>`-modda."
+genuinely names the real Civil Code provision (1157, 43) that row is about.
+First shipped the simpler "bare + period = reject" rule, which wrongly
+suppressed these 2 along with the real 46 — caught via the SECOND
+before/after reconciliation pass below (the two pre-existing, previously-
+`correct` gold records for row 4761 flipped to mismatches), traced it back,
+and refined: check what PRECEDES the match too (a bare digit-run + period
+right before = a registry row's own serial number, keep it; anything else
+= a real heading, reject it). Re-verified against all 48: now separates
+the 2 registry rows from the other 46 cleanly, with zero new
+misclassifications. One more single case (row 53690, "Fuqarolik
+kodeksining 39-modda. LexUZ sharhi...") is a real citation LexUZ simply
+wrote without the expected "-si" suffix, indistinguishable from a heading
+by either the "what follows" or "what precedes" signal — not in the gold
+set, accepted as a measured, single-occurrence regression rather than
+built around (same precedent as the "moddsi" typo and every other
+1-occurrence item here).
+
+Shipped as a new public `citation_extractor.is_own_heading(text,
+modda_start, modda_end)` — same public-helper-instead-of-a-second-copy
+precedent `is_stop()`/`scan_anchors()` already established — called from
+`extract()`'s own modda branch and mirrored exactly in
+`measure_extractor_recall.py`'s naive detector (bob/paragraf never exercise
+this shape, measured 0 corpus-wide, so the mirror is scoped to the modda
+regex only). Without the mirror, the 46 now-suppressed headings would have
+reported as 46 brand-new false "real misses" in the recall gate — the
+identical staleness shape the 2026-11-30 session's own fix already found
+once, caught here before it could repeat.
+
+**Reconciling `gold_citations.json` took two passes, not one.** The first
+pass (diffing strictly against the +674/-73 window-cap measurement) found
+22 records needing a real `expected` correction and regenerated the
+`window` text for 468 records whose own anchor-to-next-anchor span simply
+grew (mechanical, no `expected` change — `window` is a stored display slice,
+re-derived fresh each time, same `window != rec["window"]` drift detector
+`score_gold.py` already has). Applying it and re-running `score_gold.py`
+surfaced 4 MORE mismatches the window-only diff had no way to predict
+(`gold_id` 87, 569, 570, 597) — all four are the heading-fix's own effect on
+text that was ALREADY reachable before today (within the original 260-char
+cap), which a diff scoped to "what changed because of the window cap" can't
+see by construction. Redid the comparison properly: a full before/after
+pass per gold record's own exact anchor bucket, this time against the TRUE
+original extractor (checked out via `git show HEAD:citation_extractor.py`
+into a scratch module, imported under a different name, called side-by-side
+with the live one) rather than a hand-reimplemented approximation — caught
+all 4, including the 569/570 registry-row false rejection this exact
+comparison is what surfaced in the first place (see above). Final tally: 24
+records genuinely needed an `expected` correction (`gold_id` 2, 23, 26, 87,
+89, 97, 110, 117, 191, 239, 348, 405, 483, 597, 613, 620, 630, 688, 705,
+785, 829, 837, 874, 881), each appended (never overwritten) with a dated
+note explaining what changed and why, preserving every pre-existing note
+from earlier sessions' own corrections to the same records.
+
+`gold_id` 597 flipped `known_gap` → `correct` (the false "14-modda." heading
+this record documented is now correctly excluded; `expected` updated to the
+bare `act` it should have been reading all along). `gold_id` 87 (row
+38279) opened a NEW known_gap: recovering article 386 (newly reachable)
+exposed that `RE_STOP`'s existing bare-capitalized-"Qonun" heuristic (shipped
+2026-09-05, case-sensitive specifically because a capital almost always
+names a specific act) false-triggers here — the inserted text for 4
+different articles (386, 497, 504, 565), each one a separate enumerated
+list item, all open with the identical quoted phrase "“Qonun hujjatlarida
+belgilangan tartibda ...”" (the GENERIC phrase "legislative acts", not a
+named law — capitalized only because it opens a new quoted sentence). Once
+the heuristic fires on the first item's own copy of the phrase, this
+project's own deliberate break-not-continue scanning design (Backlog,
+"`RE_STOP` break-vs-continue", measured 2026-09-12 and left as a documented
+assumption to re-check "if a future window shaped like [Code citation A]
+... [other act] ... [Code citation B, still the Code's] turns up") drops
+every later item in the same window — 497/504/565 are lost, 386 survives
+only because it came first. Measured corpus-wide: 9 anchor windows have a
+capitalized "Qonun" right after an opening quote mark; only this row is
+hand-verified (3 real losses); 4 more (rows 6888, 11799, 27079, 41274) have
+a modda-shaped match somewhere after their own trigger and are plausible
+but unverified. Not fixed today, same single-hand-verified-occurrence
+precedent as every other item here; cross-referenced into the
+break-vs-continue backlog item and recorded as its own new Backlog entry
+with the 4 candidate rows named for a future session to check by hand
+rather than guess at.
+
+**Final numbers**: `score_gold.py` — **0 drift (881/881 scored)**,
+precision 3612/3620 (99.8%), recall 3612/3644 (99.1%), up from this
+session's own pre-fix baseline of 3495/3504 (99.7%) / 3495/3524 (99.2%) on
+the smaller pre-fix-reachable scope (the 22+ corrections are mostly net
+NEW true positives the fix made reachable, not a percentage-point
+artifact). Remaining mismatches are exactly the pre-existing documented
+known_gap cluster (`gold_id` 194/195/196/295/379/451/623, `gold_id` 370,
+`gold_id` 863) plus the one newly-opened `gold_id` 87 — zero unexplained
+noise. `citation_extractor.py`: 79/79 self-tests. Re-ran `build_links.py`
+(`link_edge` 9642 → 10200, **+558**) and `build_llc.py` (`llc_implementing_act`
+tier-3 `cites_cc_foundation` 64 → 75 acts; General Part coverage 372/386 →
+383/386 cited, 285 → 319 with a realizing act below the Code) — no
+`build_corpus_db.py`/`build_okoz.py` rebuild needed (neither touches
+`link_edge`, confirmed by the same grep precedent prior sessions used).
+`test_transfer_e2e.py`: 14/14. All 8 Cleanup check scripts re-run clean
+(`check_regex_clones.py` included — the new `RE_PRECEDING_SERIAL` regex
+flags no new clone pairs). `app_hierarchy.py`/`app_llc.py`: no schema
+change, so no code touched; smoke-tested every `link_edge`/`v_realization`/
+`v_realization_struct`/`v_llc_realization`/`llc_implementing_act` query
+either app runs directly against the rebuilt `corpus.duckdb` — all resolve.
+`verify_transfer.py`: **VERIFICATION PASSED — all checks green**, same
+reconciliation-detail list as this morning's baseline, byte-for-byte.
+
+Batch 23 itself (seed 20261203, the uniform draw that started today's
+session) was NOT merged into `gold_citations.json` as a new permanent
+batch — superseded by the investigation it triggered before its own
+hand-annotation was finished; a fresh draw next time costs nothing (the
+sampler never commits its own output).
+
+`git status`: `citation_extractor.py`, `gold_sampling.py`, `score_gold.py`,
+`measure_extractor_recall.py`, `build_gold_sample_novel.py`,
+`gold_citations.json`, `corpus.duckdb`, `DAILY_REVIEW.md` changed;
+`articles/train-00000-of-00001.parquet`, `build_corpus_db.py`,
+`build_okoz.py`, `app_hierarchy.py`, `app_llc.py` untouched.
 
 ### 2026-12-02 — Cleanup rotation: re-ran the twelve repeatable checks as baseline (zero new findings), then automated the manual "hamda hand-port" audit technique itself — added a 13th check, `check_regex_clones.py`, which found 2 more real (currently zero-impact) instances of the same drift class
 

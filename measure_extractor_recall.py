@@ -127,7 +127,9 @@ def check_recall(rows, alias_docs, naive_re, target_kinds, number_of) -> dict:
                 continue
             citations = cx.extract(text, allow_fk_alias=allow_alias, is_the_code=is_code, doc_type=doc_type)
             for i, (a_start, a_end, kind) in enumerate(anchors):
-                limit = min(a_end + cx.WINDOW, anchors[i + 1][0] if i + 1 < len(anchors) else len(text))
+                # Matches extract()'s own scan bound (no more flat +WINDOW
+                # cap as of 2026-12-03 -- see citation_extractor.py's fix).
+                limit = anchors[i + 1][0] if i + 1 < len(anchors) else len(text)
                 window_text = text[a_end:limit]
                 # Earliest position where `cx.is_stop()` -- the real stop
                 # test, not a reimplementation of it -- already sees a stop
@@ -143,7 +145,21 @@ def check_recall(rows, alias_docs, naive_re, target_kinds, number_of) -> dict:
                         candidates.append(m.start())
                 cutoff = min(candidates) if candidates else len(window_text)
                 scoped = window_text[:cutoff]
-                naive_nums = {int(n) for n in naive_re.findall(scoped)}
+                # Mirror extract()'s own 2026-12-03 is_own_heading() exclusion
+                # (a bare "<N>-modda." immediately before a period is this
+                # citing document's own next heading, not a citation, UNLESS
+                # it's a tabular registry row's own serial number before it)
+                # -- bob/paragraf never exercise this shape (measured 0
+                # corpus-wide, see citation_extractor.py), so it's scoped to
+                # the modda regex specifically. Without this, every one of
+                # the 46 real headings the fix suppresses would report here
+                # as a false "real miss" instead of 0, the same staleness
+                # shape the 2026-11-30 fix above already found once.
+                if naive_re is RE_NAIVE_MODDA:
+                    naive_nums = {int(m.group(1)) for m in naive_re.finditer(scoped)
+                                  if not cx.is_own_heading(scoped, m.start(), m.end())}
+                else:
+                    naive_nums = {int(n) for n in naive_re.findall(scoped)}
                 if not naive_nums:
                     continue
                 windows += 1

@@ -86,7 +86,14 @@ def build_candidate_windows(
                 continue
             all_cites = cx.extract(text, allow_fk_alias=allow_alias, is_the_code=is_code, doc_type=doc_type)
             for i, (a_start, a_end, kind) in enumerate(anchors):
-                limit = min(a_end + cx.WINDOW, anchors[i + 1][0] if i + 1 < len(anchors) else len(text))
+                # Mirrors extract()'s own scan bound exactly (see
+                # citation_extractor.py's 2026-12-03 fix comment) -- the flat
+                # `+cx.WINDOW` cap this used to also apply was removed there
+                # after being found to silently truncate real citation lists;
+                # kept in lockstep here so this script's "window"/"extracted"
+                # display never again falls out of sync with what extract()
+                # itself actually scanned.
+                limit = anchors[i + 1][0] if i + 1 < len(anchors) else len(text)
                 window_text = text[max(0, a_start - 20):limit]
                 cites_here = [c for c in all_cites if a_start <= c.start < limit]
                 rec = {

@@ -44,6 +44,20 @@ import duckdb
 import citation_extractor as cx
 from gold_sampling import PARQUET, build_candidate_windows
 
+# The flat span the signature is computed over -- deliberately NOT
+# next-anchor-bounded (see _signature_field()/gold_signatures() below for
+# why both must use the same flat span). This used to just be
+# citation_extractor.py's own WINDOW constant; that constant was removed
+# 2026-12-03 when the real scan was changed to stop only at the next anchor
+# (see citation_extractor.py's fix comment) -- WINDOW no longer describes
+# anything about extract()'s own behavior, so re-using it here would wire
+# this sampler's signature history to a number that just became meaningless
+# upstream. Fixed at its old value instead, entirely locally: changing it
+# would retroactively reclassify every signature in the existing novel/
+# uniform batch history (gold_citations.json's `_meta.batches`), which
+# nothing about today's extractor fix calls for.
+SIGNATURE_SPAN = 260
+
 # Feature detectors over the RAW window text (anchor-end to window-limit),
 # independent of what citation_extractor.py itself decides to do with it --
 # deliberately cheap regexes, not a re-run of RE_CLAUSE, so the signature
@@ -163,17 +177,17 @@ def signature(window_text: str, anchor_kind: str, field: str) -> tuple:
 
 def _signature_field(text: str, a_start: int, a_end: int, limit: int, kind: str, field: str) -> dict:
     # Signature text must use the SAME span gold_signatures() recomputes
-    # against (always a_end .. a_end+WINDOW, never bounded by the next
-    # anchor) -- otherwise "novel" (measured here, next-anchor-bounded)
-    # and "covered" (measured there, flat +WINDOW) are computed over two
-    # different spans and silently disagree. Found 2026-10-24 while
+    # against (always a_end .. a_end+SIGNATURE_SPAN, never bounded by the
+    # next anchor) -- otherwise "novel" (measured here, next-anchor-bounded)
+    # and "covered" (measured there, flat +SIGNATURE_SPAN) are computed over
+    # two different spans and silently disagree. Found 2026-10-24 while
     # merging gold batch 13 (see DAILY_REVIEW.md): the 40 merged windows,
     # which this function's own (buggy) next-anchor-bounded signature had
     # called 12 distinct novel signatures, collapsed to just 5 once
     # recomputed the way "covered" is actually measured -- so this
     # function had been both under- and over-counting novelty since the
     # sampler was introduced on 2026-09-25.
-    sig_text = text[a_end:a_end + cx.WINDOW]
+    sig_text = text[a_end:a_end + SIGNATURE_SPAN]
     return {"signature": signature(sig_text, kind, field)}
 
 
@@ -204,10 +218,10 @@ def gold_signatures(con, gold_path: str) -> set[tuple]:
         if text is None:
             continue
         a_end = rec["anchor_end"]
-        # Cap the window the same way build_candidates does, using WINDOW alone
-        # rather than re-locating the next real anchor (a slight overestimate of
-        # context at worst, never wrong about which surface features are present).
-        window_after = text[a_end: a_end + cx.WINDOW]
+        # Cap the window the same way build_candidates does, using SIGNATURE_SPAN
+        # alone rather than re-locating the next real anchor (a slight overestimate
+        # of context at worst, never wrong about which surface features are present).
+        window_after = text[a_end: a_end + SIGNATURE_SPAN]
         sigs.add(signature(window_after, rec["anchor_kind"], rec["field"]))
     return sigs
 

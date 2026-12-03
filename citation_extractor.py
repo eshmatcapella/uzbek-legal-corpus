@@ -37,9 +37,6 @@ DOC_SPECIAL = -180552
 GENERAL_PART_LAST_ARTICLE = 385
 CODE_LAST_ARTICLE = 1199
 
-# How far after an anchor we keep looking for reference clauses.
-WINDOW = 260
-
 # Uzbek ordinals used for article parts ("qism").
 ORDINALS = ("birinchi", "ikkinchi", "uchinchi", "toʻrtinchi", "to'rtinchi", "beshinchi",
             "oltinchi", "yettinchi", "sakkizinchi", "toʻqqizinchi", "to'qqizinchi", "oʻninchi",
@@ -782,6 +779,48 @@ def is_stop(gap: str, doc_type: str | None = None) -> bool:
     return doc_type is None or doc_type == "code"
 
 
+RE_PRECEDING_SERIAL = re.compile(r"\d+\.\s*\Z")
+
+
+def is_own_heading(text: str, modda_start: int, modda_end: int) -> bool:
+    """Public entry point, same reuse precedent as `is_stop()`/`scan_anchors()`
+    above: True when a bare (no genitive suffix at all) "<N>-modda" match
+    (spanning `modda_start`..`modda_end`) is immediately followed by a
+    sentence-ending period -- the CITING document's own next top-level
+    amending-instruction heading ("5-modda. Oʻzbekiston Respublikasining
+    ... Qonuniga ..." = "Article 5 [of THIS decree]. [Amendments to a
+    DIFFERENT law follow]"), not a citation to the Civil Code. See
+    `extract()`'s own modda-branch comment, where this first shipped
+    2026-12-03, for the full corpus-wide measurement (48 real occurrences,
+    1 accepted single-occurrence trade-off).
+
+    One shape looks identical but ISN'T a heading: a tabular registry
+    document (found via gold_id 569/570, row 4761 -- doc_type='decree', a
+    179KB act-by-act/provision-by-provision inventory) writes each row as
+    "<act name> <agency> <SERIAL NUMBER>. <N>-modda. <title>" -- the period
+    right before "<N>-modda." there belongs to the row's OWN serial number,
+    not to a finished sentence, and "<N>-modda." genuinely names the real
+    Civil Code provision that row is about. Distinguished by what precedes
+    the match instead of what follows it: a genuine heading is preceded by
+    ordinary prose (a closing quote mark, a lowercase verb ending in lsin/
+    etilsin, never a bare digit run); a registry row is preceded by exactly
+    `<digits>. ` (its own serial number). Measured corpus-wide: of the 48
+    bare-modda-before-period matches, this `RE_PRECEDING_SERIAL` check
+    correctly separates all 2 registry rows from the other 46 real headings
+    (and correctly leaves the one accepted single-occurrence trade-off,
+    row 53690, classified as a heading -- it has no preceding serial number
+    either).
+
+    Callers (`extract()` itself, and `measure_extractor_recall.py`'s naive
+    detector, which must apply the identical exclusion or it reports the
+    46 suppressed headings as false "real misses") are responsible for
+    already knowing the match's own `suffix` group is empty -- this only
+    checks what surrounds it."""
+    if not text[modda_end:modda_end + 3].lstrip().startswith("."):
+        return False
+    return not RE_PRECEDING_SERIAL.search(text[max(0, modda_start - 20):modda_start])
+
+
 def extract(text: str | None, *, allow_fk_alias: bool = False,
             is_the_code: bool = False, doc_type: str | None = None) -> list[Citation]:
     if not text:
@@ -798,9 +837,37 @@ def extract(text: str | None, *, allow_fk_alias: bool = False,
     anchors = _anchors(scan_text, allow_fk_alias=allow_fk_alias, is_the_code=is_the_code)
 
     for i, (a_start, a_end, kind) in enumerate(anchors):
-        # Never scan past the next anchor: its numbers belong to it.
+        # Never scan past the next anchor: its numbers belong to it. This is
+        # the ONLY bound on the scan -- there used to also be a flat
+        # `min(a_end + WINDOW, hard_limit)` cap (WINDOW=260), found 2026-12-03
+        # to silently truncate the RE_CLAUSE scan itself (not just the
+        # qism/band tail lookup the 2026-11-12 fix already addressed) whenever
+        # a genuine, uninterrupted citation list ran past 260 chars before the
+        # next anchor -- e.g. row 46925's own 30-article "mazkur Kodeksning"
+        # cross-reference list, cut off mid-list with zero different-act
+        # mention anywhere nearby, and row 11778's 283-article whole-Code
+        # terminology-harmonization amendment (one anchor, hard_limit =
+        # end-of-text, ~10,500 chars away). `hard_limit` was already the
+        # correct boundary -- stop at the next anchor, or end of text -- and
+        # the per-clause `_is_stop()` gap check below already catches a
+        # different-act/-code name appearing anywhere in between; WINDOW
+        # added no real protection beyond that, only false negatives.
+        # Measured corpus-wide before removing it: 10,348 candidate rows
+        # scanned, 103 (row, field) pairs change, +674 citations recovered /
+        # -73 (all a now-superseded bare `act` fallback, not a real loss).
+        # Hand-verified a sample spanning the full size range (+284, +43,
+        # +22, +18, +9, +7, +2, +1) against the raw text: every added
+        # citation is a genuine, in-range Civil Code article/chapter the old
+        # cutoff was hiding, none drifted into a different act. See
+        # DAILY_REVIEW.md 2026-12-03. `gold_sampling.py`, `score_gold.py`,
+        # `measure_extractor_recall.py` and `build_gold_sample_novel.py` each
+        # independently hand-port this same `limit` formula for their own
+        # window/signature bounding (the identical hand-port-drift risk
+        # `check_regex_clones.py` watches for regexes, just for a numeric
+        # formula instead) -- updated all four alongside this fix so none of
+        # them silently fall out of sync with what extract() itself now scans.
         hard_limit = anchors[i + 1][0] if i + 1 < len(anchors) else len(text)
-        limit = min(a_end + WINDOW, hard_limit)
+        limit = hard_limit
         window = scan_text[a_end:limit]
 
         pub_paren = RE_LEADING_PUB_PAREN.match(window)
@@ -822,19 +889,32 @@ def extract(text: str | None, *, allow_fk_alias: bool = False,
             abs_start, abs_end = a_end + m.start(), a_end + m.end()
 
             if unit == "modda":
+                # A bare "<N>-modda." is this citing document's own next
+                # heading, not a Civil Code citation -- see is_own_heading()'s
+                # docstring for the full measurement and the one accepted
+                # single-occurrence trade-off (row 53690).
+                if m.group("suffix") == "" and is_own_heading(scan_text, abs_start, abs_end):
+                    continue
                 # Qism/band tail-window truncation (found 2026-09-04, see
-                # DAILY_REVIEW.md Backlog): `window` is itself already capped
+                # DAILY_REVIEW.md Backlog): at the time, `window` was capped
                 # at `limit` (a_end+WINDOW, or the next anchor -- whichever
-                # comes first), so re-slicing `window[m.end():m.end()+60]`
-                # silently shortens to fewer than 60 chars whenever a modda
-                # match lands close to that cap, dropping a qism/band clause
-                # that sits just past it even though it's well within 60 raw
-                # chars of the match and still before the next anchor. Slice
+                # came first), so re-slicing `window[m.end():m.end()+60]`
+                # silently shortened to fewer than 60 chars whenever a modda
+                # match landed close to that cap, dropping a qism/band clause
+                # that sat just past it even though it was well within 60 raw
+                # chars of the match and still before the next anchor. Sliced
                 # from `text` directly instead, bounded by `hard_limit` (the
-                # next anchor's own start, never WINDOW) -- the same fix this
-                # project's own backlog note proposed. Measured corpus-wide
-                # before shipping: 8 real qism/band attachments recovered,
-                # zero collateral change (see DAILY_REVIEW.md).
+                # next anchor's own start) -- the same fix this project's own
+                # backlog note proposed. Measured corpus-wide before shipping:
+                # 8 real qism/band attachments recovered, zero collateral
+                # change (see DAILY_REVIEW.md). `limit` itself is now also
+                # just `hard_limit` (the flat WINDOW cap this tail slice
+                # always deliberately avoided was removed from the main scan
+                # loop too, 2026-12-03 -- see that fix's own comment above),
+                # so this slice and `window` now share the identical bound;
+                # kept as its own line rather than reused outright since a
+                # future narrower `window` (e.g. a different safety cap) must
+                # not silently narrow this tail lookup again by proxy.
                 tail = scan_text[abs_end: min(abs_end + 60, hard_limit)]
                 suffix = m.group("suffix").lower()
                 if suffix.startswith("sining"):
