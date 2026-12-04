@@ -458,6 +458,58 @@ def main() -> int:
                   WHERE d.doc_date > s.doc_date
               """).fetchone()[0] == 0,
               "no act repeals something enacted after it")
+
+        # build_links.py's dominant repeal-resolution tier, `date+title`
+        # (710/885 repeal_clause items), resolves a cited (date, quoted title)
+        # pair through a dict built by `SELECT doc_id, doc_date, doc_title
+        # FROM act` with no ORDER BY: `by_date_title[(iso, norm_title)] = d_id`
+        # silently keeps whichever act the iteration visits last if two
+        # DISTINCT acts ever share the exact same (date, normalized title) —
+        # the same "last write wins" dict-overwrite shape as the already-fixed
+        # 2026-11-03 norm_by_article/a261 bug and the already-guarded
+        # 2026-11-16 conflated-norm_id risk, just one layer over in the
+        # repeal-clause resolver instead of the amendment-note resolver or the
+        # currency view. Found 2026-12-04 (Data currency rotation) by
+        # reproducing `by_date_title`'s exact key directly against `act`: 74
+        # (date, normalized-title) pairs ARE shared by 2+ distinct doc_ids
+        # today, almost all generic same-day boilerplate ("xalqaro
+        # shartnomani tasdiqlash toʻgʻrisida" / international-treaty
+        # ratification notices, "idoraviy ... hujjatni davlat reyestridan
+        # chiqarish toʻgʻrisida" / departmental-act deregistration notices,
+        # each title reused by several distinct acts dated the same day).
+        # Zero live impact today: re-derived every `date+title`-resolved
+        # repeal_clause row's own (date, normalized title) key from its
+        # resolved act and confirmed none of the 710 land on one of the 74
+        # colliding keys (mutation-tested by forcing one row's dst_doc_id onto
+        # a known colliding doc_id — correctly caught). Guards the latent
+        # failure mode going forward — a future repeal clause citing one of
+        # these generic-titled acts would otherwise resolve to a silently
+        # arbitrary target act with no error — rather than leaving it only
+        # documented.
+        ambiguous_title_hits = con.execute(r"""
+            WITH norm_act AS (
+                SELECT doc_id, substr(doc_date, 1, 10) AS iso_date,
+                       trim(regexp_replace(
+                           lower(regexp_replace(doc_title, '[ʻʼʻʼ‘’`]', chr(39), 'g')),
+                           '\s+', ' ', 'g'
+                       ), ' .,;:"' || chr(39)) AS nt
+                FROM act
+                WHERE doc_date IS NOT NULL AND doc_title IS NOT NULL
+            ),
+            dup_keys AS (
+                SELECT iso_date, nt FROM norm_act
+                GROUP BY 1, 2 HAVING count(DISTINCT doc_id) > 1
+            )
+            SELECT count(*) FROM repeal_clause r
+            JOIN norm_act na ON na.doc_id = r.dst_doc_id
+            JOIN dup_keys dk ON dk.iso_date = na.iso_date AND dk.nt = na.nt
+            WHERE r.match_method = 'date+title'
+        """).fetchone()[0]
+        check(ambiguous_title_hits == 0,
+              "no date+title-resolved repeal_clause row lands on a (doc_date, "
+              "title) key shared by 2+ distinct acts",
+              f"{ambiguous_title_hits} ambiguous resolution(s)" if ambiguous_title_hits else "")
+
         # v_article_currency (build_links.py) and both apps' own currency
         # lookups GROUP BY / key on (doc_id, article_number) TEXT, not norm_id.
         # The corpus has exactly one article_number text shared by two distinct

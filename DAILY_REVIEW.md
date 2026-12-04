@@ -255,47 +255,75 @@ paragraph here.
   `--seed` as a repeatable regression check; the novel sampler is still
   genuinely empty (0/0) and won't move without a real corpus update.
 
-- **Data currency rotation — current state: followed up the 2026-11-28
-  entry's own "next rotation" pointer — `citation_extractor`'s qism/band
-  ordinal grammar is hand-ported in 3 places (`build_links.py`'s
-  `re_qism_locator`, `verify_transfer.py`'s `re_qism_single_`/
-  `re_qism_list_`) — and checked whether any had the same "hamda"-conjunction
-  drift just fixed in `repeal_clause.target_locator`. Found: 2 of the 3
-  (`build_links.py`'s `re_qism_locator`, `verify_transfer.py`'s
-  `re_qism_single_`) only ever match a SINGLE qism ("55-moddaning birinchi
-  qismi") — no list-conjunction grammar at all, so they were never exposed to
-  this gap class in the first place. The third, `verify_transfer.py`'s
-  `re_qism_list_` (the plural "qismlari" list-form matcher backing the
-  2026-11-22 chronology-override guard), DID have it: ported from
-  `RE_CLAUSE`'s list grammar with only ","/"va" conjunctions, written
-  2026-11-22, six days before `RE_CLAUSE` itself re-confirmed "hamda" as a
-  third conjunction on the `repeal_clause` fix. Measured corpus-wide before
-  fixing: all 5 "qismlari" list-form locators today (articles 55×2, 79, 785,
-  1065) use "va" only, 0 use "hamda" — this guard's own "0 missed" result is
-  unaffected by the fix. But the failure mode was worse than a miscount: a
-  "hamda"-joined qism list would fail `re_qism_list_.match()` OUTRIGHT (the
-  whole locator, not one ordinal), silently dropping that row from the
-  guard's candidate pool entirely — a chronology-override safety net that
-  can't see a real later restatement and reports "0 missed" anyway, the
-  worst kind of false negative for this specific check. Confirmed the gap
-  was real (not vacuous) with a 3-case mutation test: a fabricated
-  "hamda"-joined locator failed the old regex outright and matched + parsed
-  correctly under the new one, alongside the real comma/"va" corpus case
-  passing unchanged under both. Fixed by widening `re_qism_list_` and its
-  downstream ordinal-split regex to accept "hamda" alongside ",/va",
-  matching `RE_CLAUSE` exactly. `verify_transfer.py`: VERIFICATION PASSED,
-  same "0 missed" result, only `verify_transfer.py` changed (no rebuild —
-  this guard reads `article_amendment`, already correct; `corpus.duckdb`/
-  `build_links.py`/`build_okoz.py` untouched). This closes the 3-place audit
-  the 2026-11-28 entry opened: the hand-port drift risk across all 3 qism-
-  ordinal copies is now fully characterized, 1 real (now-fixed) gap found.
-  Last touched 2026-12-01.** See Log, 2026-12-01, for the full trace.
+- **Data currency rotation — current state: followed the 2026-12-01 entry's
+  own "pick a fresh value pairing first" pointer, but aimed it at a dict's
+  own KEY SAFETY rather than a value pairing — the same angle that found the
+  real 2026-11-03 `norm_by_article`/Article-26¹ bug and the already-guarded
+  2026-11-16 conflated-`norm_id` risk, applied to a third hand-built dict
+  nobody had checked yet: `build_links.py`'s dominant repeal-resolution
+  tier, `date+title` (710/885 `repeal_clause` items), resolves a clause's
+  cited (date, quoted title) through `by_date_title[(iso_date, norm_title)]
+  = doc_id`, built from `SELECT doc_id, doc_date, doc_title FROM act` with
+  no `ORDER BY` — if two DISTINCT acts ever share that exact key, the dict
+  silently keeps whichever one iteration visits last, with no error.
+  **Measured corpus-wide** (reproduced the exact key in SQL against the real
+  `act` table): the key genuinely collides today — **74 (date,
+  normalized-title) pairs are shared by 2+ distinct `doc_id`s**, almost all
+  generic same-day LexUZ boilerplate ("xalqaro shartnomani tasdiqlash
+  toʻgʻrisida" / international-treaty ratification notices, "idoraviy ...
+  hujjatni davlat reyestridan chiqarish toʻgʻrisida" / departmental-act
+  deregistration notices — the same exact title text reused across several
+  distinct acts dated the same day). **Zero live impact today**: re-derived
+  every one of the 710 `date+title`-resolved `repeal_clause` rows' own
+  (date, title) key from its resolved act and confirmed none land on one of
+  the 74 colliding keys; confirmed the check isn't vacuous with a mutation
+  test (forcing one row's `dst_doc_id` onto a known colliding `doc_id` is
+  correctly caught). Shipped as a permanent `verify_transfer.py` AC7 guard
+  rather than left only documented — same precedent as every other "real
+  risk, zero live occurrences" finding this rotation has produced — since a
+  future repeal clause citing one of these generic titles would otherwise
+  silently resolve to an arbitrary one of the colliding acts. `verify_
+  transfer.py`: VERIFICATION PASSED (one new AC7 self-test); `test_
+  transfer_e2e.py` 14/14; all 8 Cleanup static-analysis checks unchanged
+  from baseline (`check_fstring_interp.py`/`check_sql_bindings.py`/`check_
+  param_arity.py` see nothing new — the added query is literal SQL with no
+  interpolation; `check_regex_clones.py` unaffected — no new `re.compile`).
+  Only `verify_transfer.py` changed (52 lines added, 0 removed) — no
+  rebuild, `corpus.duckdb`/`build_links.py` untouched.
 
-  Prior state (2026-11-28, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): the same
-  "hamda"-conjunction drift, found and fixed in `repeal_clause.target_locator`
-  (0/885 live impact), which is what prompted today's 3-place qism-ordinal
-  audit.
+  **A second angle tried the same session, closed clean, no fix needed**:
+  re-scanned whether `citation_extractor.ORDINALS`' own hand-capped
+  vocabulary (qism/band ordinals only go up to "oʻn ikkinchi", the 12th)
+  could ever silently under-recognize a REAL Civil Code qism reference.
+  Measured directly against the raw parquet: the Civil Code's own text
+  (both doc -111189 General Part and doc -180552 Second Part) **never uses
+  a qism/band ordinal past the 12th** — 0 occurrences in either document,
+  against 129 occurrences of lower ordinals confirming the check isn't
+  vacuous — so `ORDINALS`' cap is provably complete for its only real
+  purpose (resolving a part-number that must exist in the target CC
+  article), not an oversight. Separately found where 13th+ ordinals DO
+  appear corpus-wide (134 rows, other acts' own qisms/bands) and
+  hand-verified the 7 of those that also mention the Civil Code anywhere in
+  the same row: every one names a *different* law ("Davlat boji
+  toʻgʻrisida"gi Qonun 19-moddasi, or the citing act's own self-amendment
+  text) at least 1,836 characters from the nearest Civil-Code anchor — far
+  outside any real extraction window, so no false-negative or
+  mis-attribution risk either. Decision: no fix needed, closed — see
+  Backlog for the one-line record. A third, cheaper angle checked the same
+  session (`UZ_MONTHS`'s 12-entry dict in `build_links.py` vs. the actual
+  Uzbek month-stem spellings LexUZ uses) was also confirmed fully correct
+  against the raw corpus (all 12 stems present and spelled as the regex
+  actually captures them, including the corpus's own "sentabr"/"oktabr"
+  rather than the more common "sentyabr"/"oktyabr") — closed, no bug, not
+  worth its own Backlog line.
+
+  Last touched 2026-12-04.** See Log, 2026-12-04, for the full trace.
+
+  Prior state (2026-12-01, now superseded by the bullet above — kept as a
+  one-line pointer, full detail in that date's Log entry): closed the
+  3-place qism-ordinal hand-port audit the 2026-11-28 entry opened, fixing a
+  real "hamda"-conjunction gap in `verify_transfer.py`'s own `re_qism_list_`
+  guard (0/5 live impact).
 
   Prior state (2026-11-25, further back — full detail in that date's Log
   entry): `v_en_amendment_staleness`'s act-number extraction was silently
@@ -303,21 +331,24 @@ paragraph here.
   extraction sites in `build_links.py`, measured zero live change, shipped a
   permanent `verify_transfer.py` AC7 guard.
 
-  **Next Data currency rotation**: no residual from this thread — the
-  qism-ordinal 3-place audit is closed. The standing cross-signal technique
-  now has three flavors — a fresh value pairing (10 real findings across
-  ~13 pairings tried), auditing an existing signal's own extraction/join
-  logic (2 real findings: 2026-11-16, 2026-11-25), and auditing whether
-  independently-hand-ported copies of the SAME grammar have drifted apart
-  (2 real findings now: 2026-11-28's `repeal_clause` "hamda" gap, today's
-  `re_qism_list_` "hamda" gap — both the identical drift class, found by
-  deliberately re-checking every known hand-port of the same grammar rather
-  than assuming one fix generalizes). When a fresh value pairing comes back
-  clean, reach for one of the other two angles before assuming the
-  technique is exhausted. No specific candidate queued for next time — pick
-  a fresh value pairing first (the cheapest of the three), or re-scan for
-  any OTHER grammar (beyond qism-ordinals) that's hand-ported in 2+ places,
-  the same meta-pattern that found both "hamda" gaps.
+  **Next Data currency rotation**: no residual from this thread — both
+  angles tried today are closed. The standing cross-signal technique now
+  has three flavors — a fresh value pairing (10 real findings across ~13
+  pairings tried), auditing an existing signal's own extraction/join logic
+  (3 real findings: 2026-11-16, 2026-11-25, today's `by_date_title` key),
+  and auditing whether independently-hand-ported copies of the SAME grammar
+  have drifted apart (2 real findings: 2026-11-28's `repeal_clause` "hamda"
+  gap, 2026-12-01's `re_qism_list_` "hamda" gap). Today's own two closed,
+  zero-impact completeness checks (`ORDINALS`' 12-cap, `UZ_MONTHS`'s 12
+  stems) suggest the "hand-ported grammar/vocabulary completeness vs. what
+  the corpus actually uses" angle is close to exhausted for the signals
+  this project already has — the dict/join-key-safety angle (2 real finds
+  now: 2026-11-16, today) has the better recent hit rate of the three and
+  is worth trying again first: scan for any OTHER hand-built
+  `dict[...] = value` keyed on a non-unique-by-construction text column
+  (candidates not yet checked: `build_okoz.py`'s own title-literal lookup
+  dicts, if any; `app_llc.py`/`app_hierarchy.py`'s per-page lookup
+  patterns) before returning to a fresh value pairing.
 
 - **Cleanup rotation — current state: re-ran all twelve repeatable checks as
   baseline (zero new findings, zero regressions), then added a thirteenth —
@@ -1125,6 +1156,20 @@ paragraph here.
   real part-level citation for an article under Part II. See Log.
 
 ### Data currency
+- ~~**Is `citation_extractor.ORDINALS`' 12-ordinal cap ("birinchi" .. "oʻn
+  ikkinchi") complete for every real Civil-Code qism/band reference?**~~
+  **Closed, decided yes, 2026-12-04** (see Active threads/Log for the full
+  trace): measured directly against the raw parquet that the Civil Code's
+  own text (both General Part doc -111189 and Second Part doc -180552)
+  never uses a qism/band ordinal past the 12th (0/0, vs. 129 occurrences of
+  lower ordinals proving the check isn't vacuous) — the cap is provably
+  sufficient for its only real purpose. The 134 corpus-wide rows that DO use
+  a 13th+ ordinal are all other acts' own qisms/bands; hand-verified the 7
+  that also mention the Civil Code anywhere in the same row and confirmed
+  every one is citing a *different* law at least 1,836 characters from the
+  nearest Civil-Code anchor, well outside any real extraction window. No
+  fix needed; not a recall or precision gap, just a confirmed-complete
+  vocabulary bound.
 - **`article_amendment.locator` can't express a paragraph-within-qism grain.**
   Found 2026-11-13 while fixing the "asosan" removed/voided locator gap (see
   Active threads/Log): event 481 (Second Part article 852, doc -180552)
@@ -1974,6 +2019,132 @@ paragraph here.
 ---
 
 ## Log
+
+### 2026-12-04 — Data currency rotation: found and guarded a real dict-key collision risk in build_links.py's dominant repeal-resolution tier (74 colliding (date,title) keys, 0 live impact today); closed two ORDINALS/UZ_MONTHS completeness checks clean
+
+**Session start**: `git status` clean, `git log` showed yesterday's (2026-12-03)
+Extractor-rotation commit as HEAD, no stale-ref issue this time. Rotation
+order by last-touched date: Extractor 2026-12-03, Cleanup 2026-12-02, Data
+currency 2026-12-01 — Data currency's turn today. Environment: fresh
+container, so `git lfs pull` (parquet was a pointer stub) + `python3 -m pip
+install -r requirements.txt` (pinned `duckdb==2.0.0`/`streamlit==1.67.0` +
+the three Cleanup static-analysis tools) from a clean slate. `verify_
+transfer.py` baseline: VERIFICATION PASSED, all checks green, matching
+yesterday's closing state exactly (214 provably-superseded acts, the same
+reconciliation-detail rows).
+
+**Picked up the 2026-12-01 entry's own "Next Data currency rotation"
+pointer**: "pick a fresh value pairing first ... or re-scan for any OTHER
+grammar ... hand-ported in 2+ places". The grammar-hand-port angle is
+already fully covered by Cleanup's new `check_regex_clones.py` (ran
+2026-12-02, 29 pairs all classified), so that specific avenue is exhausted
+without a fresh trigger. Tried three separate things instead, in order of
+how promising each looked once measured:
+
+**1) `citation_extractor.ORDINALS`' 12-ordinal cap, a *vocabulary*
+completeness check rather than a value pairing.** `ORDINALS`/`_ORDINAL_CANON`
+only spell out qism/band ordinals up to "oʻn ikkinchi" (12th) — never
+audited before whether the Civil Code's own articles ever go further.
+Loaded the raw parquet directly with DuckDB (`read_parquet()`, no load into
+`corpus.duckdb` needed) and searched `article_text` for the Uzbek words for
+13th through 20th ("oʻn uchinchi" .. "yigirmanchi") near "qism"/"band":
+**doc -111189 (General Part) and doc -180552 (Second Part), the Civil Code's
+own two source documents, have ZERO such occurrences** — confirmed the
+search itself isn't vacuous by also finding 32 + 97 = 129 occurrences of the
+*in-range* ordinals ("birinchi"/"ikkinchi"/"uchinchi") in the same two docs.
+So the Civil Code genuinely never has a 13th qism; `ORDINALS`' cap can never
+cause a recall loss against the Code's own structure. Corpus-wide, the
+13th+ ordinals DO appear 134 times (other acts describing their own
+qisms/bands) — checked whether any of those could ever be mistaken for a CC
+citation: only 7 of the 134 rows also mention "Fuqarolik kodeks" anywhere in
+the same row at all, and hand-reading the actual text around each hit
+confirmed every one names a different law by name ("Davlat boji
+toʻgʻrisida"gi Qonun 19-moddasining oʻn beshinchi qismi", "Qonun
+82-moddasining oʻn uchinchi qismiga koʻra", or the citing act's own internal
+self-amendment instruction) at a measured distance of 1,836 to 24,121
+characters from the nearest Civil-Code mention in the same row — many
+multiples of any real extraction window. **Decision: `ORDINALS`' cap is
+correct by construction, not an oversight; no fix, closed** (Backlog entry
+added for the record, same precedent as other measured-complete vocabulary
+checks).
+
+**2) `UZ_MONTHS`' 12-month dict in `build_links.py` vs. the actual Uzbek
+month-stem spellings LexUZ uses.** `resolve_fallback`'s date parsing
+(`re_item`) captures a month stem via `(?P<mon>[a-zʻʼ]+)\w*` and looks it up
+in a hand-written `UZ_MONTHS` dict by `startswith(key[:4])` — never checked
+whether the dict's own spellings (e.g. "sentabr", "oktabr") actually match
+what LexUZ writes, vs. the more textbook "sentyabr"/"oktyabr". Extracted
+every real captured month stem from the raw parquet directly (same
+`re_item`-shaped regex, run as a standalone DuckDB `regexp_extract` over
+`article_text`) and tallied all 1,219 "qabul qilingan" date mentions by
+stem: all 12 calendar months are represented (6 to 267 occurrences each),
+and every single stem — including "sentabrda" (265×) and "oktabrda" (24×) —
+matches a `UZ_MONTHS` key exactly as written. **Decision: no bug, closed**;
+not written up as its own Backlog line (a confirmed-correct 12-entry dict
+with no residual risk left to track).
+
+**3) The real find: `by_date_title`'s dict-key safety, a third application
+of the "audit an existing signal's own extraction/join logic" angle (after
+2026-11-16's conflated-`norm_id` key and 2026-11-03's `norm_by_article`
+fix).** `build_links.py`'s repeal-clause resolver builds `by_date_title[
+(iso_date, norm_title)] = doc_id` from `SELECT doc_id, doc_date, doc_title
+FROM act` with **no `ORDER BY`**, then the dominant `date+title` tier (710
+of 885 `repeal_clause` items — by far the largest tier, see the method
+breakdown: `date+title` 710, `date+substring` 81, the `date+fuzzy:*` tiers
+49, `unresolved*` 45) looks a clause's cited (date, quoted title) straight
+up in it. If two DISTINCT acts ever share that exact key, Python's dict
+construction silently keeps whichever act the iteration visits last — a
+clause citing that (date, title) pair would resolve to an arbitrary one of
+them, no error, no warning. Reproduced the *exact* key `norm_title()`
+builds (lowercase, apostrophe-variant folding, whitespace collapse, edge
+punctuation strip) in a standalone script against the real `act` table
+(24,267 rows, 24,168 non-null (date,title) keys): **74 keys are shared by
+2+ distinct `doc_id`s** — almost entirely generic LexUZ boilerplate titles
+reused verbatim by several distinct acts dated the same day, e.g.
+"xalqaro shartnomani tasdiqlash toʻgʻrisida" (international treaty
+ratification) shared by 4 distinct acts on 2026-05-14 alone, or "idoraviy
+normativ-huquqiy hujjatni davlat reyestridan chiqarish toʻgʻrisida"
+(departmental-act deregistration) shared by up to 5 distinct acts on a
+single day (2019-08-23, 2019-08-05). Checked whether this risk is *live*:
+pulled every `repeal_clause` row with `match_method = 'date+title'` (710),
+re-derived its *resolved* act's own (date, title) key, and checked that key
+against the full colliding-key set — **zero of the 710 land on a colliding
+key today**. Confirmed the detection logic isn't vacuous with a mutation
+test: forced one real `repeal_clause` row's `dst_doc_id` onto a known
+colliding `doc_id` in an in-memory copy of the table and re-ran the same
+query — correctly reports 1 ambiguous hit.
+
+**Shipped as a permanent `verify_transfer.py` AC7 guard** (same precedent
+as the 2026-11-16 conflated-`norm_id` guard: a real structural risk with
+zero live occurrences gets guarded, not just documented, so a future
+collision fails the build loudly instead of silently misattributing a
+whole-act repeal). The guard is pure SQL (a CTE rebuilding the same
+normalized-title key directly from `act`, joined against `repeal_clause`
+filtered to `match_method='date+title'`) — no Python loop, no new
+hand-ported copy of `norm_title()`'s regex beyond the inline
+`regexp_replace` already needed for the SQL itself, which is the same
+"guard is allowed to re-derive a build script's private logic" precedent
+the existing `re_qism_single_`/`re_qism_list_`/`re_amend_event_` guards in
+this file already set. `verify_transfer.py`: **VERIFICATION PASSED**, new
+check `[PASS] no date+title-resolved repeal_clause row lands on a
+(doc_date, title) key shared by 2+ distinct acts`, every pre-existing check
+unchanged. `test_transfer_e2e.py`: 14/14. Ran all 8 Cleanup static-analysis
+checks against the diff as a sanity pass (not a full Cleanup rotation):
+`check_fstring_interp.py` 56/56 (unchanged — the new query has no
+interpolation), `check_sql_bindings.py` 118/118 (unchanged), `check_
+param_arity.py` 204/204 (unchanged — no new placeholder calls),
+`check_constant_literals.py`/`check_regex_clones.py`/`check_code_clones.py`/
+`check_dead_columns.py`/`check_dead_views.py` all identical to their
+pre-existing baselines — the new code introduces no new finding in any of
+them. `git diff --stat`: only `verify_transfer.py`, 52 insertions, 0
+deletions — no rebuild, `corpus.duckdb`/`build_links.py` untouched.
+
+**Both apps unaffected**: the new check reads `act`/`repeal_clause`
+directly in `verify_transfer.py` only; no schema change, no view touched,
+`app_hierarchy.py`/`app_llc.py` untouched and not re-tested beyond the
+existing `verify_transfer.py` AC7 pass (their own `v_act_currency`/
+`v_act_partial_repeal` queries are unaffected since `repeal_clause` itself
+wasn't rebuilt).
 
 ### 2026-12-03 — Extractor rotation: found and fixed a 3-month-old flat WINDOW=260 cap on the main citation scan (not just the already-fixed qism-tail lookup), +558 link_edge; a second, genuine false-positive class surfaced and got its own fix; closed the gold_id 597 known_gap, opened gold_id 87
 
