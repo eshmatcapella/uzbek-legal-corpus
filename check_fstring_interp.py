@@ -99,6 +99,14 @@ IRREDUCIBLE = {
     "','.join('?' * len(REPEALED_COMPANY_ARTICLES))": "build_llc.py; "
         "generates bound-parameter placeholders from a hardcoded "
         "constant's length, not interpolated data (audited 2026-10-03)",
+    "tname": "check_enum_completeness.py loop variable; ranges only over "
+             "table_name values DuckDB's own information_schema.columns "
+             "returns for the live schema, never external input (audited "
+             "2026-12-05) -- identifiers can't be bound as `?` parameters, "
+             "same irreducibility class as build_corpus_db.py's own DDL",
+    "cname": "check_enum_completeness.py loop variable; same "
+             "information_schema.columns provenance as tname above "
+             "(audited 2026-12-05)",
 }
 
 

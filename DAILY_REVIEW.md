@@ -350,38 +350,87 @@ paragraph here.
   dicts, if any; `app_llc.py`/`app_hierarchy.py`'s per-page lookup
   patterns) before returning to a fresh value pairing.
 
-- **Cleanup rotation — current state: re-ran all twelve repeatable checks as
-  baseline (zero new findings, zero regressions), then added a thirteenth —
-  `check_regex_clones.py` — which automates the manual "grep for a hand-ported
-  grammar copy that forgot a conjunction" technique the last two Data
-  currency rotations each used by hand (2026-11-28, 2026-12-01's "hamda"
-  fixes). AST-extracts every `re.compile(...)` pattern codebase-wide
-  (deliberately including same-file pairs, unlike `check_code_clones.py`),
-  renders each to a comparable shape string, and diffs every pair. 105
-  patterns across 25 files; 29 pairs at `--min-ratio 0.65`, all 29 hand-read
-  and classified: 1 pair confirms the 2026-12-01 fix is correctly in sync
-  (`re_qism_locator`/`re_qism_single_`, byte-identical), 8 confirmed
-  deliberately-parallel-by-design, 12 confirmed coincidental shared
-  vocabulary (mostly `parser.py`/`structure_parser.py`'s structural-heading
-  boilerplate), and **2 real gaps newly found**: `RE_SECTION_LIST` and
-  `RE_ROMAN_CHAPTER` (both in `citation_extractor.py`) each hand-port only
-  `,|va` from `RE_CLAUSE`'s three-conjunction (`,|va|hamda`) list grammar,
-  the identical drift class just fixed twice elsewhere. Measured both
-  corpus-wide, restricted to real anchor windows (not a blind grep, which
-  overcounts 39-for-0 on unrelated acts' own headings): **0 in-scope
-  occurrences of either gap today** — not fixed given the measured
-  zero-impact scope, moved to Backlog instead, same precedent as every other
-  known_gap item there. Proved the checker generalizes with a mutation test
-  (a fabricated cross-file identical pair, plus a "hamda"-dropped drifted
-  copy of it, both correctly tagged). `verify_transfer.py` green throughout;
-  zero `corpus.duckdb`/pipeline changes — a new standalone script only. See
-  Log, 2026-12-02, for the full per-pair trace. Last touched 2026-12-02.**
-  See Log, 2026-11-29, for the `build_okoz.py`/`okoz_assignment`
-  validation-wipe fix this bullet's prior state described (full detail in
-  that date's Log entry, not repeated here). **Next Cleanup rotation**:
-  re-run all thirteen checks; no residual from this thread (the 2 gaps found
-  today live in Backlog, not here, since they're zero-impact-today items,
-  same as every other known_gap).
+- **Cleanup rotation — current state: re-ran all thirteen repeatable checks as
+  baseline (zero new findings, zero regressions, same breakdown as the
+  2026-12-02 baseline — see this bullet's own trace below for the full
+  per-check rundown), then added a fourteenth — `check_enum_completeness.py`
+  — which generalizes the "a hand-written vocabulary set is missing a real
+  value the corpus actually uses" technique the 2026-12-04 Data currency
+  rotation applied by hand to two specific dicts (`ORDINALS`, `UZ_MONTHS`)
+  into a repeatable, schema-wide check, the same "automate the manual
+  technique" move `check_regex_clones.py` made for hand-ported *regex*
+  copies on 2026-12-02. Pulls every base-table VARCHAR column with 2-20
+  distinct real values (<=40 chars each) from the live schema — 24 found
+  today — then AST-walks every `.py` file for dict literals and if/elif
+  comparison chains, flagging any hand-enumerated literal set that is a
+  non-empty PROPER SUBSET of some column's real value set (looks complete,
+  isn't), while separately recording exact matches (16 found, all provably
+  complete today, same recording convention as ORDINALS/UZ_MONTHS).
+
+  **First run found 6 proper-subset candidates; 5/6 hand-verified as false
+  positives** from this check's own documented blind spots (a trailing
+  `else`/default branch it can't see; a coincidental match against an
+  unrelated column sharing the same literal strings) — **the 6th was real**:
+  `build_links.py:332`'s self-reference condition only recognized one of the
+  two ways the Civil Code's own text names itself ("ushbu/mazkur Kodeks" via
+  `anchor='self_reference'`, but not its proper name "Fuqarolik kodeksi" via
+  `anchor='fuqarolik_kodeksi'`) — a real gap in implementing that very
+  line's own documented intent ("a reference between them is still internal
+  to the same code"), traced back to a stale assumption in
+  `citation_extractor.py`'s own 2026-11-24 comment (which asserted
+  `build_links.py` already treated both anchor kinds identically when
+  bare-mentioned; it didn't). **Measured corpus-wide before fixing**: exactly
+  **34 `link_edge` rows** (28 General Part, 6 Second Part, all bare
+  act-level mentions with `dst_doc_id IS NULL`) misclassified
+  `hierarchy_rel='same'`/`relation='cites'` instead of `'self'`/`'internal'`
+  — checked the blast radius first and found **zero live UI impact today**
+  (both realization views require a resolved `dst_doc_id`/`dst_norm_id`,
+  which these rows don't have, so neither app nor `verify_transfer.py`
+  queries them this way) — but fixed anyway, same "real risk, zero live
+  impact, ship the guard" precedent this rotation and Data currency have
+  used a dozen times. Widened the condition to accept both anchor kinds,
+  re-ran `build_links.py` against the existing `corpus.duckdb` (no full
+  rebuild — this only touches `link_edge`'s own classification columns):
+  diffed every row by `edge_id` and confirmed **exactly the predicted 34
+  rows changed**, nothing else, edge count unchanged at 10200.
+  `verify_transfer.py`: VERIFICATION PASSED; `test_transfer_e2e.py`: 14/14.
+  Re-ran all fourteen checks after the fix — `check_enum_completeness.py`
+  itself now shows 0 subset matches for `link_edge.anchor` (the checker
+  catches its own fix, same precedent as `check_dead_views.py`'s/
+  `check_dead_columns.py`'s mutation tests); `bandit`'s `B608` rose 58->60
+  from the new check's own two unavoidable schema-introspection f-strings
+  (identifiers can't be bound as `?` parameters) — `check_fstring_interp.py`
+  correctly flagged both on the new file's first run, resolved by adding
+  `tname`/`cname` to its `IRREDUCIBLE` registry (deliberately renamed from
+  an original draft's bare `t`/`c` specifically to avoid colliding with that
+  registry's *global*, name-based matching — a bare `"c"` entry would have
+  silently blessed every other same-named variable codebase-wide, including
+  `build_links.py`'s own `Citation` loop variable `c` this very fix
+  touches); every other check unchanged from the 2026-12-02 baseline.
+
+  Last touched 2026-12-05.** See Log, 2026-12-05, for the full per-check
+  baseline rundown and the complete trace of all 6 subset candidates.
+
+  Prior state (2026-12-02, now superseded by the bullet above — kept as a
+  one-line pointer, full detail in that date's Log entry): re-ran all twelve
+  checks clean, added a thirteenth, `check_regex_clones.py`, which found 2
+  real but zero-impact-today "hamda"-conjunction gaps (`RE_SECTION_LIST`,
+  `RE_ROMAN_CHAPTER`), filed to Backlog rather than fixed.
+
+  Prior state (2026-11-29, further back — full detail in that date's Log
+  entry): fixed the `build_okoz.py`/`okoz_assignment` validation-wipe
+  landmine.
+
+  **Next Cleanup rotation**: re-run all fourteen checks; no residual from
+  this thread. The two 2026-12-02 `RE_SECTION_LIST`/`RE_ROMAN_CHAPTER` gaps
+  remain in Backlog at their own documented zero-impact scope, untouched by
+  today's work. If a future session wants another fresh angle rather than
+  just re-running the fourteen: `check_enum_completeness.py`'s own blind
+  spot #2 (dict access style — direct `[key]` vs. `.get()` — is a best-effort
+  textual guess, not a real data-flow trace) is the most promising
+  unexplored edge of today's own tool, the same "sharpen what you just
+  built" move `check_fstring_interp.py` and `check_sql_bindings.py` each
+  went through across 2-3 follow-up rotations before settling.
 
   Prior state (2026-11-23, now superseded by the bullet above — kept as a
   one-line pointer, full detail in that date's Log entry): closed the
@@ -2019,6 +2068,20 @@ paragraph here.
 ---
 
 ## Log
+
+### 2026-12-05 — Cleanup rotation: re-ran all thirteen checks clean, then added a fourteenth — `check_enum_completeness.py`, generalizing the "hand-ported vocabulary dict missing a real value" technique the 2026-12-04 Data currency rotation used by hand (`ORDINALS`/`UZ_MONTHS`) into a repeatable, schema-wide check — which found and fixed a real self-reference misclassification affecting 34 `link_edge` rows
+
+Baseline first: pulled LFS (parquet was still a pointer stub at container start, as every fresh-container session hits — see `requirements.txt`'s own cold-start note), installed the pinned deps, ran `verify_transfer.py` (PASSED) and all thirteen existing Cleanup checks. All clean, byte-identical to the 2026-12-02 baseline: `pyflakes`/`vulture` silent; `execute(f"` grep unchanged; `check_sql_bindings.py` 118/118; `check_code_clones.py` 6 pairs, same classifications; `check_fstring_interp.py` clean; `check_dead_views.py` 11/11 queried; `check_dead_columns.py` same 13 write-only columns (the two `validated_by`/`validated_at` pairs — `link_edge` and `okoz_assignment` — are also the only two columns in the whole schema that are 100% NULL today, confirmed by a direct `COUNT(*) WHERE col IS NOT NULL` sweep over every base-table column; both are the owner's own validation state this file's hard constraints say not to touch, so this angle closed with 0 new findings, not forced); `check_param_arity.py` 204/204 (205 after today's new file); `check_constant_literals.py` clean; `check_regex_clones.py` same classifications; `bandit` 57 `B608`/3 `B311`/1 `B110`, same breakdown and same `test_transfer_e2e.py:290` location as every baseline back to 2026-10-01.
+
+No residual thread, so picked a fresh angle per the 2026-12-02 entry's own "next rotation should re-run all thirteen" pointer plus the file's own "invent a new angle" license. The 2026-12-04 Data currency entry's two closed completeness checks (`ORDINALS`'s 12-ordinal cap, `UZ_MONTHS`'s 12 stems) were both one-off hand audits of a single hardcoded dict chosen ad hoc — the same shape `check_regex_clones.py` already automated for *regex* hand-ports (2026-12-02) had no equivalent for plain *string/enum* hand-ports. Built `check_enum_completeness.py`: pulls every base-table VARCHAR column with 2-20 distinct, <=40-char real values from the live schema (24 found today — `act.doc_type`, `link_edge.hierarchy_rel`/`anchor`/`listing`/`source_field`/`evidence_kind`/`dst_kind`, `article_amendment.change_type`, `struct_node.kind`, `norm_unit.en_heading_type`, etc.), then AST-walks every `.py` file for dict literals with all-string keys and if/elif comparison chains against the same expression, flagging any hand-enumerated literal set that is a non-empty PROPER SUBSET of some column's real value set (looks complete, isn't) while separately recording exact matches (provably complete today, same recording convention as the ORDINALS/UZ_MONTHS findings).
+
+First run: 16 sites exactly matched a column's full value set (`app_hierarchy.py`/`app_llc.py`'s own display dicts for `hierarchy_rel`/`evidence_kind`/`change_type`/`source_field`, `structure_parser.py`'s `kind` counters, etc. — all provably complete, same "closed, not an oversight" precedent). 6 sites were a proper subset; hand-verified every one (this check's own docstring names the blind spots that make a subset match a candidate, not a verdict, same precedent as every other heuristic check here). 5/6 are false positives: `link_edge.dst_kind`'s "article/chapter/part/section" subset in `build_links.py`/`citation_extractor.py` is completed by a trailing `else`/act-level branch this AST-only check can't see; `parser.py`'s identical-looking subset is a dispatch on an unrelated `Call` target, not `dst_kind` at all; `norm_unit.en_heading_type`'s "mislabeled_section/mislabeled_symbol" subset (`parser.py`, x2) deliberately omits `standard_article`, the no-action default case for a heading with nothing wrong with it. The 6th was real: `build_links.py:332`'s self-reference condition, `c.anchor == "self_reference"`, is missing `"fuqarolik_kodeksi"` — the *other* way the Civil Code's own text names itself ("Fuqarolik kodeksi", its proper name, vs. "ushbu/mazkur Kodeks"). Traced this against `citation_extractor.py`'s own 2026-11-24 comment on its bare-mention branch (the one justifying why a bare `self_reference` citation with no article becomes a trivial, uninformative self-loop) — that comment's own reasoning explicitly assumed `build_links.py` "always maps `c.anchor=='self_reference'` to `rel='internal'/hrel='self'` regardless of `dst_doc`" and used it to justify emitting a bare-mention `Citation` for `fuqarolik_kodeksi` too, without checking whether `build_links.py` actually gave the *second* anchor kind the same treatment. It didn't: this is a real gap in actually implementing an already-stated design intent (the Code citing itself is "still internal to the same code" regardless of which name it uses for itself), not an override of one.
+
+**Measured corpus-wide before fixing anything**: `src_doc_id IN (-111189, -180552) AND anchor='fuqarolik_kodeksi'` — exactly **34 rows (28 General Part, 6 Second Part)**, all with `dst_doc_id IS NULL` (bare act-level mentions, no article pinned), all classified `hierarchy_rel='same'`/`relation='cites'` instead of `'self'`/`'internal'`. Checked the blast radius before touching code: `v_realization`/`v_realization_struct` both require a resolved `dst_norm_id`/`dst_doc_id`, which these 34 rows don't have, so they're invisible to the pyramid view and to `app_hierarchy.py`'s per-article citation list; `app_hierarchy.py`'s own `REL_LABEL` dict (`"same": "cited by a peer code"`) would be the wrong label *if* anything displayed these rows directly, but swept every `link_edge`/`relation`/`hierarchy_rel` consumer in both apps and `verify_transfer.py` and found none queries `src_doc_id`-keyed rows with a NULL `dst_doc_id` this way today — **real risk, zero live UI impact today**, the same disposition this rotation and Data currency have shipped a dozen times over (most recently 2026-12-04's `date+title` dict-collision guard).
+
+Fixed anyway, same precedent: widened line 332 to `c.anchor in ("self_reference", "fuqarolik_kodeksi")`. Re-ran `build_links.py` against the existing `corpus.duckdb` (no rebuild of `build_corpus_db.py` — not needed, this only touches `link_edge`'s classification columns). Diffed every `link_edge` row before/after by `edge_id`: **exactly the predicted 34 rows changed** (`hierarchy_rel`/`relation` only, `'same'/'cites'` -> `'self'/'internal'`), total edge count unchanged at 10200, zero other columns touched on any row. `verify_transfer.py`: VERIFICATION PASSED, unchanged from baseline. `test_transfer_e2e.py`: 14/14. Re-ran all fourteen Cleanup checks after the fix: `check_enum_completeness.py` itself now shows 0 subset matches for `link_edge.anchor` (confirms the fix closes the gap the check found — same "the checker catches its own fix" precedent as `check_dead_views.py`/`check_dead_columns.py`'s mutation tests); the other thirteen unchanged, except `bandit`'s `B608` count rose 58 -> 60 (`check_enum_completeness.py`'s own two schema-introspection queries, `SELECT count(DISTINCT "{cname}") FROM "{tname}"` — identifiers can't be bound as `?` parameters, so this is an f-string by necessity) and `check_fstring_interp.py` correctly caught both as unresolved on the new file's first run — added `tname`/`cname` to its `IRREDUCIBLE` registry with the same one-line-provenance style as its existing `doc_id`/`stmt_name` entries (both variables range only over `information_schema.columns`' own live schema output, never external input), re-ran clean. Renamed the loop variables from the original draft's bare `t`/`c` to `tname`/`cname` specifically to avoid colliding with `IRREDUCIBLE`'s *global*, name-based (not file-scoped) matching — a bare `"c"` entry would have silently blessed every other same-named variable in the codebase, including `build_links.py`'s own `c` (the `Citation` loop variable this very fix touches).
+
+Both apps' queries smoke-tested directly against the rebuilt `corpus.duckdb` (`check_sql_bindings.py`'s 118/118 already covers this; additionally spot-checked `REL_LABEL[hierarchy_rel]` resolves to `"internal reference"` for 3 of the 34 fixed edges by hand). No schema change, so no app code touched. `git diff --stat`: `build_links.py` (+18/-1, the condition + its comment), `check_fstring_interp.py` (+8, two registry entries), `check_enum_completeness.py` (new file), `corpus.duckdb` (binary diff from the `link_edge` re-run only).
 
 ### 2026-12-04 — Data currency rotation: found and guarded a real dict-key collision risk in build_links.py's dominant repeal-resolution tier (74 colliding (date,title) keys, 0 live impact today); closed two ORDINALS/UZ_MONTHS completeness checks clean
 

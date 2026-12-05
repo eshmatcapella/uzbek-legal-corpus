@@ -329,7 +329,23 @@ def main() -> int:
 
                     # The Code is published as two acts (General and Special Part);
                     # a reference between them is still internal to the same code.
-                    if doc_id in CC_DOCS and (dst_doc in CC_DOCS or c.anchor == "self_reference"):
+                    # A bare mention of the Code names itself two ways -- "ushbu/
+                    # mazkur Kodeks" (anchor='self_reference') or its own proper
+                    # name "Fuqarolik kodeksi" (anchor='fuqarolik_kodeksi', see
+                    # citation_extractor.py's 2026-11-24 comment on its bare-
+                    # mention branch) -- and when the CITING act is itself the
+                    # Code, either phrasing is the same trivial self-loop, not a
+                    # peer-code citation (found 2026-12-05 via check_enum_
+                    # completeness.py: this condition only ever checked the first
+                    # phrasing, so 34 corpus-wide edges -- 28 General Part, 6
+                    # Second Part, all dst_doc=NULL bare mentions -- were
+                    # classified rel='cites'/hrel='same', the label this
+                    # project's own app_hierarchy.py shows as "cited by a peer
+                    # code", which the Code quoting its own full name is not).
+                    if doc_id in CC_DOCS and (
+                        dst_doc in CC_DOCS
+                        or c.anchor in ("self_reference", "fuqarolik_kodeksi")
+                    ):
                         rel, hrel = "internal", "self"
                     elif src_tier == UNCLASSIFIED_TIER:
                         # Act type unknown (see act.tier_note): we cannot claim it sits
