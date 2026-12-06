@@ -71,6 +71,25 @@ FIELDS = ("article_text", "cross_references", "amendment_note")
 
 RE_NAIVE_MODDA = re.compile(r"(\d{1,5})\s*[-–—]\s*modda", re.IGNORECASE)
 RE_NAIVE_BOB = re.compile(r"(\d{1,3})\s*[-–—]\s*bob", re.IGNORECASE)
+# A list continuation ("23, 27 va ") immediately before a naive match: the
+# real extractor's RE_CLAUSE consumes a whole "OK 23, 27 va 28-moddalari"
+# list as ONE clause, so its own RE_SHORT_OTHER_CODE check (against the
+# clause's start, i.e. right after "OK") sees the abbreviation directly --
+# but the naive regex above only ever matches the single bare number
+# attached to "-modda" (here, just "28"), with the earlier list items and
+# their separators sitting between "OK" and this match. Stripped off before
+# the RE_SHORT_OTHER_CODE lookback in _other_code_before() below, so a
+# list's abbreviation is still found no matter how many items precede the
+# naive match.
+RE_LIST_CONTINUATION = re.compile(r"(?:\d+\s*(?:,|va|hamda|[-–—]+)\s*)*$")
+
+
+def _other_code_before(scoped: str, start: int) -> bool:
+    pre = scoped[max(0, start - 40):start]
+    m = RE_LIST_CONTINUATION.search(pre)
+    if m:
+        pre = pre[:m.start()]
+    return bool(cx.RE_SHORT_OTHER_CODE.search(pre))
 
 
 def load_rows(con):
@@ -155,11 +174,21 @@ def check_recall(rows, alias_docs, naive_re, target_kinds, number_of) -> dict:
                 # the 46 real headings the fix suppresses would report here
                 # as a false "real miss" instead of 0, the same staleness
                 # shape the 2026-11-30 fix above already found once.
+                # Mirror extract()'s 2026-12-06 RE_SHORT_OTHER_CODE exclusion
+                # (a different code's own 2-letter abbreviation -- MK, SK,
+                # OK, GK -- directly in front of a clause claims just that
+                # number, via a local skip, not a window-wide `is_stop()`
+                # break) -- same precedent as the is_own_heading() mirror
+                # just below. Without this, every one of the 15 citations
+                # that fix correctly stops attributing to the Code would
+                # report here as a false "real miss" instead of 0.
                 if naive_re is RE_NAIVE_MODDA:
                     naive_nums = {int(m.group(1)) for m in naive_re.finditer(scoped)
-                                  if not cx.is_own_heading(scoped, m.start(), m.end())}
+                                  if not cx.is_own_heading(scoped, m.start(), m.end())
+                                  and not _other_code_before(scoped, m.start())}
                 else:
-                    naive_nums = {int(n) for n in naive_re.findall(scoped)}
+                    naive_nums = {int(m.group(1)) for m in naive_re.finditer(scoped)
+                                  if not _other_code_before(scoped, m.start())}
                 if not naive_nums:
                     continue
                 windows += 1

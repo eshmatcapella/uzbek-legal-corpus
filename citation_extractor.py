@@ -361,6 +361,52 @@ RE_ACT_QUALIFIER = re.compile(r"to[ʻʼ']?g[ʻʼ']?risida", re.IGNORECASE)
 # any three-letter word ending in "k".  "FK" itself is one letter shorter and so is
 # not caught, which is what lets our own alias through.
 RE_STOP_ABBR = re.compile(r"\b[A-Z]{2,4}K(?:ning|ga|da|dagi|ni|dan)?\b")
+# A 2-letter abbreviation ending in "K" is deliberately NOT folded into
+# RE_STOP_ABBR above (which requires 3-5 total chars): widening that regex to
+# `[A-Z]{1,4}K` would also catch every coincidental 2-letter+"K" token in the
+# corpus that ISN'T a code name -- measured 2026-12-06 by cataloguing every
+# bare 1-2-letter+"K" token (any case suffix) inside a real FK-anchor window
+# corpus-wide: EK ("Ekspert komissiyasi"), HK ("Havo kemasi"), AK
+# ("aksiyadorlik kompaniyasi"), UK/XK/IK/PK (each a one-off company/system
+# name), and KK (a literal "KK.OO.YYYY" date-format template) would all have
+# become new false stops. Exactly four 2-letter+"K" tokens are confirmed, by
+# checking every one of their own "(bundan buyon matnda <ABBR> deb
+# yuritiladi)" self-definitions corpus-wide, to genuinely name a different
+# code: MK (Mehnat kodeksi, Labor Code), SK (Soliq kodeksi, Tax Code), OK
+# (Oila kodeksi, Family Code), and GK (not self-defined in this corpus, but
+# confirmed via row 43800's own "“GKning 581-moddasi” soʻzlari “FKning
+# 1141-moddasi” soʻzlari bilan almashtirilsin"-style replacement instructions
+# to be "Grazhdanskiy Kodeks", the pre-1997 Soviet-era Civil Code in Russian —
+# a different document with different article numbers, not the current FK
+# under a Russian name).
+#
+# Found via gold batch sampling (fresh uniform batch, seed 20261206, gold_id
+# 20/row 5295): "jismoniy shaxs bilan MK 11-moddasining ikkinchi qismida
+# nazarda tutilgan munosabatlarni ... MKning 33-moddasi" inside an FK anchor's
+# window attributed Labor Code articles 11 and 33 to the Civil Code.
+#
+# Deliberately a SEPARATE regex checked locally per-clause (see the RE_CLAUSE
+# loop below) rather than added to RE_STOP's whole-window `break`: measured
+# corpus-wide, row 6887 and row 20122 each interleave several of these
+# wrong MK/SK/OK citations with LATER, genuinely-correct FK citations in the
+# very same anchor window (row 20122 alone has 5 real FK articles -- 53, 541,
+# 1023, 158, 157 -- after its one wrong "SK 337-moddasi"). A `break` there
+# would have discarded every one of those real citations to remove one wrong
+# one -- far worse than the bug it fixes. A local, per-clause skip (`continue`,
+# not `break`) removes exactly the wrong citations and nothing else.
+# Measured corpus-wide before shipping (every citation `extract()` currently
+# produces whose own immediate ~20-char predecessor matches this pattern):
+# exactly 15 raw Citation objects across 4 rows (5295: 2; 6887: 11, one an
+# existing unrelated overlapping-anchor duplicate at the same position, not
+# caused by this fix; 20122: 1; 32495: 1) -- hand-verified every one against
+# the raw text (each row's own "(bundan buyon matnda MK/SK deb yuritiladi)"
+# definition, or row 43800's GK/FK replacement pairs for GK) to confirm it
+# genuinely names the other code, not a coincidence. Zero collateral: every
+# legitimate FK citation in all 4 windows (including the ones interleaved
+# with wrong ones in rows 6887/20122) is unaffected by construction, since a
+# skipped clause is simply not emitted -- it never breaks the scan for
+# anything after it.
+RE_SHORT_OTHER_CODE = re.compile(r"\b(?:MK|SK|OK|GK)(?:ning|ga|da|dagi|ni|dan)?\s*$")
 # "XVI va XVII bobi" — a few acts cite chapters in Roman numerals.
 RE_ROMAN_CHAPTER = re.compile(
     r"(?<![A-Za-z])(?P<r1>[IVXL]{1,6})(?:\s*(?:,|va)\s*(?P<r2>[IVXL]{1,6}))?\s*bob\w*"
@@ -884,6 +930,13 @@ def extract(text: str | None, *, allow_fk_alias: bool = False,
             gap = window[consumed_to:m.start()]
             if _is_stop(gap):
                 break
+            # A different code's own short (2-letter) abbreviation directly
+            # in front of THIS clause claims just this one number, not the
+            # rest of the window -- see RE_SHORT_OTHER_CODE's own comment for
+            # why this is a local `continue`, not a RE_STOP `break`.
+            if RE_SHORT_OTHER_CODE.search(window[max(0, m.start() - 20):m.start()]):
+                consumed_to = m.end()
+                continue
             unit = m.group("unit").lower()
             nums, listing = _expand(m.group("nums"))
             abs_start, abs_end = a_end + m.start(), a_end + m.end()
