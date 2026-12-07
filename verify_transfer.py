@@ -623,6 +623,50 @@ def main() -> int:
               "later list-form restatement of the same qism",
               f"{len(missed_resolutions)} missed: {missed_resolutions}" if missed_resolutions else "")
 
+        # `void_qism` (build_links.py, feeding `qism_void_citation`/
+        # `v_qism_void_citation`) is a dict keyed on (doc_id, article, qism
+        # ordinal), built from `SELECT event_id, doc_id, locator FROM
+        # v_locator_amendment_status WHERE ...` with no ORDER BY — the same
+        # "last write wins" dict-overwrite shape as the already-guarded
+        # 2026-12-04 `by_date_title` risk, just one table over: if two
+        # DISTINCT amendment events ever land on the exact same (doc_id,
+        # article, qism-ordinal) key (e.g. the same qism voided, then later
+        # re-recorded as voided again by a different act, with neither
+        # superseded by an intervening non-void restatement at that exact
+        # locator text), the dict would silently keep only whichever event
+        # the query's iteration order visits last, dropping the other
+        # event's `v_qism_void_citation` provenance with no error. Found
+        # 2026-12-07 (Data currency rotation), the direct next instance of
+        # the 2026-12-04 entry's own "scan for any OTHER hand-built
+        # dict[...] = value keyed on a non-unique text column" pointer.
+        # Reuses `re_qism_single_` (already defined above for the
+        # chronology-override check, identical to build_links.py's own
+        # `re_qism_locator`) rather than a second copy. Measured corpus-wide
+        # by reproducing `void_qism`'s exact key directly against
+        # `v_locator_amendment_status`: 22 qualifying locator rows resolve
+        # to 9 distinct keys today, 0 collisions — zero live impact — and a
+        # mutation test (forcing a second event_id onto an existing key)
+        # confirms this check isn't vacuous. Guards the latent failure mode
+        # going forward rather than leaving it only documented, same
+        # precedent as `by_date_title`.
+        void_qism_keys: dict[tuple, list[int]] = {}
+        for event_id, doc_id, locator in con.execute("""
+            SELECT event_id, doc_id, locator FROM v_locator_amendment_status
+            WHERE change_type IN ('removed', 'voided') AND locator <> ''
+              AND locator_latest_change_type IN ('removed', 'voided')
+        """).fetchall():
+            m = re_qism_single_.match(locator.strip())
+            if m:
+                key = (doc_id, m.group("art"), cx_._ordinal_index(m.group("ord")) + 1)
+                void_qism_keys.setdefault(key, []).append(event_id)
+        void_qism_collisions = {k: v for k, v in void_qism_keys.items()
+                                 if len(set(v)) > 1}
+        check(len(void_qism_collisions) == 0,
+              "no two distinct amendment events land on the same void_qism "
+              "(doc_id, article, qism) key",
+              f"{len(void_qism_collisions)} colliding key(s): {void_qism_collisions}"
+              if void_qism_collisions else "")
+
         # `article_amendment.amend_act_number` carries two historically-
         # sequential formats: modern "OʻRQ-<N>" and the legacy pre-2013
         # "<N>-I-son"/"<N>-II-son" session-numbered form (25/612 rows,

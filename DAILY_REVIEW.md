@@ -349,69 +349,54 @@ paragraph here.
   different RE_STOP alternative, not just RE_STOP_ABBR's short-code blind
   spot.
 
-- **Data currency rotation — current state: followed the 2026-12-01 entry's
-  own "pick a fresh value pairing first" pointer, but aimed it at a dict's
-  own KEY SAFETY rather than a value pairing — the same angle that found the
-  real 2026-11-03 `norm_by_article`/Article-26¹ bug and the already-guarded
-  2026-11-16 conflated-`norm_id` risk, applied to a third hand-built dict
-  nobody had checked yet: `build_links.py`'s dominant repeal-resolution
-  tier, `date+title` (710/885 `repeal_clause` items), resolves a clause's
-  cited (date, quoted title) through `by_date_title[(iso_date, norm_title)]
-  = doc_id`, built from `SELECT doc_id, doc_date, doc_title FROM act` with
-  no `ORDER BY` — if two DISTINCT acts ever share that exact key, the dict
-  silently keeps whichever one iteration visits last, with no error.
-  **Measured corpus-wide** (reproduced the exact key in SQL against the real
-  `act` table): the key genuinely collides today — **74 (date,
-  normalized-title) pairs are shared by 2+ distinct `doc_id`s**, almost all
-  generic same-day LexUZ boilerplate ("xalqaro shartnomani tasdiqlash
-  toʻgʻrisida" / international-treaty ratification notices, "idoraviy ...
-  hujjatni davlat reyestridan chiqarish toʻgʻrisida" / departmental-act
-  deregistration notices — the same exact title text reused across several
-  distinct acts dated the same day). **Zero live impact today**: re-derived
-  every one of the 710 `date+title`-resolved `repeal_clause` rows' own
-  (date, title) key from its resolved act and confirmed none land on one of
-  the 74 colliding keys; confirmed the check isn't vacuous with a mutation
-  test (forcing one row's `dst_doc_id` onto a known colliding `doc_id` is
-  correctly caught). Shipped as a permanent `verify_transfer.py` AC7 guard
-  rather than left only documented — same precedent as every other "real
-  risk, zero live occurrences" finding this rotation has produced — since a
-  future repeal clause citing one of these generic titles would otherwise
-  silently resolve to an arbitrary one of the colliding acts. `verify_
-  transfer.py`: VERIFICATION PASSED (one new AC7 self-test); `test_
-  transfer_e2e.py` 14/14; all 8 Cleanup static-analysis checks unchanged
-  from baseline (`check_fstring_interp.py`/`check_sql_bindings.py`/`check_
-  param_arity.py` see nothing new — the added query is literal SQL with no
-  interpolation; `check_regex_clones.py` unaffected — no new `re.compile`).
-  Only `verify_transfer.py` changed (52 lines added, 0 removed) — no
-  rebuild, `corpus.duckdb`/`build_links.py` untouched.
+- **Data currency rotation — current state: followed the 2026-12-04 entry's
+  own "Next" pointer literally — scan for any OTHER hand-built
+  `dict[...] = value` keyed on a non-unique-by-construction text column.
+  Checked both named candidates first (`build_okoz.py`'s `MAPPING`/
+  `old_rows`: keyed on `struct_node_id`, a real primary key, not a hit;
+  `app_llc.py`: no hand-built lookup dict from a query at all; `app_
+  hierarchy.py`'s `kids`/`real_by_node`/`okoz_by_node`: `parent_id` grouping
+  by design, or `struct_node_id`-keyed and SQL-`GROUP BY`-enforced — not a
+  hit), then widened to a whole-codebase sweep for the general pattern
+  rather than title-keyed dicts specifically. Found one real instance:
+  `build_links.py`'s `void_qism` (feeds `qism_void_citation`/`v_qism_void_
+  citation`), built from `SELECT event_id, doc_id, locator FROM v_locator_
+  amendment_status WHERE change_type IN ('removed','voided') AND ...` with
+  no `ORDER BY`, keyed on `(doc_id, article, qism_ordinal)` — not `event_id`
+  — so two DISTINCT amendment events landing on the same qism-void key
+  would silently collide, same "last write wins" shape as `by_date_title`
+  below. **Measured corpus-wide**: 22 qualifying locator rows resolve to 9
+  distinct keys today, **0 collisions** — mutation-tested (forcing a second
+  `event_id` onto a real key is correctly caught) to confirm the check
+  isn't vacuous. Shipped as a permanent `verify_transfer.py` AC7 guard
+  (reusing the pre-existing `re_qism_single_` regex, already identical to
+  `build_links.py`'s own `re_qism_locator` — no third copy), not a
+  `build_links.py` change, since there is nothing to fix at zero live
+  collisions. `verify_transfer.py`: VERIFICATION PASSED, 52 checks (one
+  new); `test_transfer_e2e.py` 14/14; all fourteen Cleanup checks unchanged
+  from the 2026-12-05 baseline. No `corpus.duckdb` rebuild — only
+  `verify_transfer.py` changed (+44/-0).
 
-  **A second angle tried the same session, closed clean, no fix needed**:
-  re-scanned whether `citation_extractor.ORDINALS`' own hand-capped
-  vocabulary (qism/band ordinals only go up to "oʻn ikkinchi", the 12th)
-  could ever silently under-recognize a REAL Civil Code qism reference.
-  Measured directly against the raw parquet: the Civil Code's own text
-  (both doc -111189 General Part and doc -180552 Second Part) **never uses
-  a qism/band ordinal past the 12th** — 0 occurrences in either document,
-  against 129 occurrences of lower ordinals confirming the check isn't
-  vacuous — so `ORDINALS`' cap is provably complete for its only real
-  purpose (resolving a part-number that must exist in the target CC
-  article), not an oversight. Separately found where 13th+ ordinals DO
-  appear corpus-wide (134 rows, other acts' own qisms/bands) and
-  hand-verified the 7 of those that also mention the Civil Code anywhere in
-  the same row: every one names a *different* law ("Davlat boji
-  toʻgʻrisida"gi Qonun 19-moddasi, or the citing act's own self-amendment
-  text) at least 1,836 characters from the nearest Civil-Code anchor — far
-  outside any real extraction window, so no false-negative or
-  mis-attribution risk either. Decision: no fix needed, closed — see
-  Backlog for the one-line record. A third, cheaper angle checked the same
-  session (`UZ_MONTHS`'s 12-entry dict in `build_links.py` vs. the actual
-  Uzbek month-stem spellings LexUZ uses) was also confirmed fully correct
-  against the raw corpus (all 12 stems present and spelled as the regex
-  actually captures them, including the corpus's own "sentabr"/"oktabr"
-  rather than the more common "sentyabr"/"oktyabr") — closed, no bug, not
-  worth its own Backlog line.
+  **Decision**: this angle has now found a real (zero-impact) collision
+  risk twice in two tries against a widening search area (both named
+  app/okoz candidates clean, and the broader whole-codebase sweep found
+  nothing beyond `void_qism`) — the codebase's other hand-built dicts are
+  overwhelmingly keyed on real primary keys (`doc_id`/`norm_id`/`node_id`/
+  `struct_node_id`/`event_id`/`file_row_number`), and the two real findings
+  are exactly the two dicts whose only available correlation key is a
+  derived text value instead. Looks close to exhausted for a casual sweep —
+  an exhaustive AST-level scan (not today's manual grep-and-read) would be
+  the next step if ever picked up again, but it's no longer the obvious
+  highest-yield pick for tomorrow. Last touched 2026-12-07.** See Log,
+  2026-12-07, for the full trace.
 
-  Last touched 2026-12-04.** See Log, 2026-12-04, for the full trace.
+  Prior state (2026-12-04, now superseded by the bullet above — kept as a
+  one-line pointer, full detail in that date's Log entry): found and
+  guarded a real dict-key collision risk in `build_links.py`'s dominant
+  repeal-resolution tier, `date+title` (74 colliding keys, 0/710 live
+  impact); separately closed `ORDINALS`'s 12-ordinal cap and `UZ_MONTHS`'s
+  12 stems as both provably complete against the raw corpus, no fix
+  needed.
 
   Prior state (2026-12-01, now superseded by the bullet above — kept as a
   one-line pointer, full detail in that date's Log entry): closed the
@@ -425,24 +410,22 @@ paragraph here.
   extraction sites in `build_links.py`, measured zero live change, shipped a
   permanent `verify_transfer.py` AC7 guard.
 
-  **Next Data currency rotation**: no residual from this thread — both
-  angles tried today are closed. The standing cross-signal technique now
-  has three flavors — a fresh value pairing (10 real findings across ~13
-  pairings tried), auditing an existing signal's own extraction/join logic
-  (3 real findings: 2026-11-16, 2026-11-25, today's `by_date_title` key),
-  and auditing whether independently-hand-ported copies of the SAME grammar
-  have drifted apart (2 real findings: 2026-11-28's `repeal_clause` "hamda"
-  gap, 2026-12-01's `re_qism_list_` "hamda" gap). Today's own two closed,
-  zero-impact completeness checks (`ORDINALS`' 12-cap, `UZ_MONTHS`'s 12
-  stems) suggest the "hand-ported grammar/vocabulary completeness vs. what
-  the corpus actually uses" angle is close to exhausted for the signals
-  this project already has — the dict/join-key-safety angle (2 real finds
-  now: 2026-11-16, today) has the better recent hit rate of the three and
-  is worth trying again first: scan for any OTHER hand-built
-  `dict[...] = value` keyed on a non-unique-by-construction text column
-  (candidates not yet checked: `build_okoz.py`'s own title-literal lookup
-  dicts, if any; `app_llc.py`/`app_hierarchy.py`'s per-page lookup
-  patterns) before returning to a fresh value pairing.
+  **Next Data currency rotation**: no residual from this thread — today's
+  whole-codebase dict-key-safety sweep came back with exactly one finding
+  (`void_qism`) and nothing else, against every named candidate and a
+  general scan beyond them. The standing cross-signal technique's four
+  flavors by cumulative real-finding count: a fresh value pairing (10
+  findings across ~13 pairings), auditing an existing signal's own
+  extraction/join logic (3: 2026-11-16, 2026-11-25), dict/join-key safety
+  (3 now: 2026-11-16, 2026-12-04's `by_date_title`, today's `void_qism`),
+  and hand-ported-grammar drift (2: 2026-11-28, 2026-12-01). Dict/join-key
+  safety has the best recent hit rate but today's own sweep suggests it's
+  now running out of untried dicts in this codebase (see the "Decision"
+  paragraph above) — worth one more pass with an AST-level scan rather than
+  manual grep-and-read before concluding it's exhausted, but a fresh value
+  pairing (still the single highest-cumulative-yield flavor, and the
+  longest since last tried) is the better default pick for whenever Data
+  currency comes up again next.
 
 - **Cleanup rotation — current state: re-ran all thirteen repeatable checks as
   baseline (zero new findings, zero regressions, same breakdown as the
@@ -2184,6 +2167,128 @@ paragraph here.
 ---
 
 ## Log
+
+### 2026-12-07 — Data currency rotation: found and guarded a second instance of the same dict-key-collision risk class, this time in `build_links.py`'s `void_qism` (0 live collisions today, mutation-tested)
+
+**Session start**: repo opened `HEAD` detached at `631fe5e` (2026-12-06's
+pushed commit), exactly the stale-one-session-behind pattern this file's own
+step 0 documents as benign and procedurally fixed since 2026-11-20 — `git
+checkout main && git merge --ff-only origin/main` fast-forwarded cleanly, no
+forensics needed this time, confirming that fix is still holding (5th
+confirmation). Fresh container: `git lfs pull` (parquet was a pointer stub)
++ `python3 -m pip install -r requirements.txt`. `verify_transfer.py`
+baseline: VERIFICATION PASSED, 51 checks, matching 2026-12-06's closing
+state.
+
+**Rotation order** by last-touched date: Extractor 2026-12-06, Cleanup
+2026-12-05, Data currency 2026-12-04 — Data currency's turn today, per the
+standing rotation rule (don't drain one area).
+
+**Followed the 2026-12-04 entry's own "Next Data currency rotation" pointer
+literally**: "scan for any OTHER hand-built `dict[...] = value` keyed on a
+non-unique-by-construction text column (candidates not yet checked:
+`build_okoz.py`'s own title-literal lookup dicts, if any; `app_llc.py`/
+`app_hierarchy.py`'s per-page lookup patterns) before returning to a fresh
+value pairing." Checked both named candidates first, methodically, before
+widening the search:
+
+- `build_okoz.py`'s `MAPPING` dict (General Part structural node -> OKOZ
+  code) and its `old_rows` carry-forward dict are both keyed on
+  `struct_node_id` — a real primary key of `struct_node`, not a
+  non-unique text column. Not a hit.
+- `app_llc.py` has no hand-built lookup dict from a query result at all
+  (grepped for dict-comprehension/`dict()`/`setdefault()` construction from
+  `fetchall()` — none). `app_hierarchy.py` has three: `kids` (keyed on
+  `parent_id`, deliberately a one-to-many grouping, not a collision risk by
+  design), `real_by_node` and `okoz_by_node` (both keyed on
+  `struct_node_id`, and `real_by_node`'s own query already `GROUP BY`s on
+  that key in SQL, so it can't collide either). Not a hit.
+
+Both named candidates closed clean, so widened the scan to every hand-built
+`dict[key] = value`/`dict(...)`/`{k: v for ...}` construction across the
+whole codebase (not just title-keyed ones this time — the general pattern,
+following the Backlog's own framing of "dict/join-key-safety" as the angle,
+not "titles" specifically). Found one real candidate nobody had checked:
+`build_links.py`'s `void_qism` (feeds `qism_void_citation`/
+`v_qism_void_citation`, the "does another act's citation point at the EXACT
+qism that was removed/voided" signal shipped 2026-10-28). It's built by:
+
+```python
+void_qism = {}  # (doc_id, article_number, qism_ordinal) -> amend event_id
+for event_id, doc_id, locator in con.execute("""
+    SELECT event_id, doc_id, locator FROM v_locator_amendment_status
+    WHERE change_type IN ('removed', 'voided') AND locator <> ''
+      AND locator_latest_change_type IN ('removed', 'voided')
+""").fetchall():
+    m = re_qism_locator.match(locator.strip())
+    if m:
+        void_qism[(doc_id, m.group("art"), cx._ordinal_index(m.group("ord")) + 1)] = event_id
+```
+
+No `ORDER BY` on the query, and the key is a (doc_id, article, qism-ordinal)
+triple, not `event_id` — the exact same "last write wins" shape as the
+already-guarded 2026-12-04 `by_date_title` risk, just one table over. The
+window function behind `v_locator_amendment_status.locator_latest_change_type`
+(`last_value(...) OVER (PARTITION BY doc_id, article, locator ORDER BY
+amend_date, event_id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED
+FOLLOWING)`) assigns the SAME latest-status value to every row sharing a
+partition — so if that exact (doc_id, article, locator) triple ever has
+**two** events both individually recorded as `removed`/`voided` (e.g. a qism
+voided, then re-recorded as voided again by a later act, with no
+intervening non-void restatement), both rows would pass the `WHERE` filter
+and collide on the identical `void_qism` key, with the dict silently keeping
+only one `event_id` and losing the other's provenance — no error either way.
+
+**Measured corpus-wide before concluding anything**, reproducing
+`void_qism`'s exact key/filter directly against `v_locator_amendment_status`
+in a throwaway script, then again inline in `verify_transfer.py`: **22
+qualifying locator rows today, resolving to 9 distinct (doc_id, article,
+qism) keys — 0 collisions.** Confirmed the check isn't vacuous with a
+mutation test (forcing a second `event_id` onto one of the 9 real keys is
+correctly caught, `len(void_qism_collisions) == 1` as expected). Zero live
+impact today, same disposition as every other "real risk, zero live
+occurrences" finding this rotation and Cleanup have shipped a dozen times
+over (most recently 2026-12-05's `fuqarolik_kodeksi` self-reference gap).
+
+**Shipped as a permanent `verify_transfer.py` AC7 guard**, not a change to
+`build_links.py` itself (nothing to fix with zero live collisions — same
+precedent as `by_date_title`). Reused `re_qism_single_` (already defined a
+few lines above in `verify_transfer.py` for the existing chronology-override
+check, and already identical to `build_links.py`'s own `re_qism_locator`) —
+a third copy of the same regex was not written. `verify_transfer.py`:
+VERIFICATION PASSED, 52 checks (one new), up from 51; `test_transfer_e2e.py`
+14/14. Re-ran all fourteen Cleanup static-analysis checks: `check_
+fstring_interp.py` (58 calls, clean — the new query is a plain literal
+triple-quoted string, no interpolation), `check_sql_bindings.py` (119,
+clean), `check_param_arity.py` (206, clean), `check_regex_clones.py`,
+`check_constant_literals.py`, `check_dead_columns.py`, `check_dead_views.py`,
+`check_code_clones.py`, `check_enum_completeness.py` all show the same
+findings as the 2026-12-05 baseline, nothing new attributable to this
+change. No `corpus.duckdb` rebuild — `verify_transfer.py` is the only file
+that changed; no schema touched, so both apps are unaffected by
+construction (confirmed via `check_sql_bindings.py`'s unchanged 119/119
+rather than re-grepping by hand).
+
+**Decision**: the "scan for a hand-built dict keyed on a non-unique column"
+angle has now found a real (if zero-impact) issue twice in two tries
+(2026-12-04's `by_date_title`, today's `void_qism`) against a now-larger
+swept area (the two named app/okoz candidates came back clean, and the
+wider whole-codebase sweep found nothing beyond `void_qism` either) —
+suggesting the codebase's remaining hand-built dicts are overwhelmingly
+keyed on real primary keys (`doc_id`, `norm_id`, `node_id`, `struct_node_id`,
+`event_id`, `file_row_number`), which is exactly what a safe dict key should
+be, and the two real findings are the two dicts that deliberately break that
+pattern because their only available correlation key is a derived text
+value (a quoted title, a parsed locator string). That strongly suggests
+this angle is close to exhausted too, same conclusion 2026-12-04 reached for
+the vocabulary-completeness angle — not declaring it fully closed (an
+exhaustive AST-level sweep, rather than today's manual grep-and-read, would
+be the next step if picked up again), but it no longer looks like the
+highest-yield angle for tomorrow.
+
+`git diff --stat`: `verify_transfer.py` (+44/-0, the new check only),
+`DAILY_REVIEW.md`. `corpus.duckdb`, `build_links.py`, `articles/train-00000-of-00001.parquet`
+untouched.
 
 ### 2026-12-06 — Extractor rotation: closed the `gold_id` 87 quoted-"Qonun" follow-up (0/5 candidates repeat it; true corpus-wide count re-measured at 6, not 9), then drew gold batch 23 and found a real bug — a 2-letter other-code abbreviation (MK/SK/OK/GK) not recognized by `RE_STOP_ABBR`, misattributing 15 citations across 4 rows to the Civil Code; fixed as a local per-clause skip, not a window-wide break
 
