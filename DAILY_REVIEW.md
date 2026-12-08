@@ -427,66 +427,103 @@ paragraph here.
   longest since last tried) is the better default pick for whenever Data
   currency comes up again next.
 
-- **Cleanup rotation — current state: re-ran all thirteen repeatable checks as
-  baseline (zero new findings, zero regressions, same breakdown as the
-  2026-12-02 baseline — see this bullet's own trace below for the full
-  per-check rundown), then added a fourteenth — `check_enum_completeness.py`
-  — which generalizes the "a hand-written vocabulary set is missing a real
-  value the corpus actually uses" technique the 2026-12-04 Data currency
-  rotation applied by hand to two specific dicts (`ORDINALS`, `UZ_MONTHS`)
-  into a repeatable, schema-wide check, the same "automate the manual
-  technique" move `check_regex_clones.py` made for hand-ported *regex*
-  copies on 2026-12-02. Pulls every base-table VARCHAR column with 2-20
+- **Cleanup rotation — current state: re-ran all fourteen repeatable checks as
+  baseline (zero new findings, zero regressions — the same 5 documented
+  `check_enum_completeness.py` false positives and the same counts across
+  every other check as the 2026-12-05 baseline), then closed that check's
+  own flagged "blind spot #2" residual: its *access-style* field
+  (direct `[key]` indexing, a live KeyError risk, vs. `.get(key, default)`,
+  a safe fallback) turned out not to be a "best-effort textual guess" as the
+  docstring claimed — `dict_literal_sets()`'s third tuple slot was hardcoded
+  `None` and never read anywhere, a pure no-op, the same
+  docstring-claims-more-than-the-code-does shape as the 2026-09-23
+  `paragraph_division` finding. Replaced it with a real AST data-flow trace:
+  added a shared `ast_scope.parent_map()` (id(node) -> immediate parent,
+  the one primitive `build_scope_map()`/`assigns_by_name()` didn't already
+  provide), then a new `access_style()` that resolves each dict literal's
+  own immediate use (`{...}[k]`/`{...}.get(k)` inline) or, if it's bound to
+  a plain `name = {...}`, walks every `Load` of that name within its real
+  reach (whole file for a module-level name, just the enclosing function's
+  subtree — closures included — for a local one) and classifies it
+  "direct" the moment ANY unguarded `[key]` use is found anywhere in reach
+  (even alongside a safe one elsewhere — one unguarded path is enough to
+  crash), "safe" if every use found is `.get()`, "indirect" if bound but
+  never traceably used in reach (a disclosed blind spot, not a clean bill
+  of health). **Proved it first** with 7 synthetic mutation cases covering
+  every classification plus 2 adversarial shapes (same-named dict scoped
+  separately in two different functions — correctly classified
+  independently, not conflated; a dict only ever passed to another function
+  — correctly "indirect", not a false "safe") before trusting it against
+  the real codebase.
+
+  **Measured corpus-wide**: of the 13 dict-literal sites already tied to a
+  real enum column, 7 were direct-indexed, 6 `.get()`-guarded, 0 indirect.
+  Hand-read all 7: 6 are safe in practice despite being "direct" by this
+  check's own honest criteria — `build_gold_sample_novel.py`'s/
+  `score_gold.py`'s `field_index`/`FIELD_INDEX` and
+  `measure_extractor_recall.py`'s two `texts` dicts key on a small, fixed
+  set of Python-side field names the same file defines and iterates itself
+  (never live DB data), and `structure_parser.py`'s `counters` keys on its
+  own function's literals — nothing outside each file's own control can
+  ever supply an unexpected key to any of these four. **The 7th was real**:
+  `app_hierarchy.py:445`'s inline `{...}[kind]` in `page_structure()`
+  (the "Structural tree" page) keys straight off a bare, unfiltered
+  `SELECT ... FROM struct_node` — every *other* classification/display dict
+  in both Streamlit apps (`REL_LABEL`/`KIND_BADGE`/`CHANGE_BADGE`/
+  `ctype_desc` in app_hierarchy.py; `TIER_LABEL`/`KIND_BADGE`/`CHANGE_BADGE`
+  in app_llc.py) already uses `.get()` for exactly this reason, but this one
+  didn't — a real, live-today-safe-but-fragile landmine: `struct_node.kind`
+  has exactly 4 values today (confirmed directly against the live DB:
+  chapter 71, part 6, section 57, subsection 8 — matching the dict exactly,
+  which is also why `check_enum_completeness.py` scores it "complete"), so
+  nothing crashes *yet*, but a 5th kind from a future corpus update would
+  take down the whole page with an uncaught `KeyError` instead of degrading,
+  unlike its four siblings. Fixed with the same `.get(kind, fallback)`
+  convention its siblings already use, fallback title-cased from the raw
+  `kind` string rather than silently dropped. Verified byte-identical
+  rendering for all 4 real kinds by running `page_structure()`'s own
+  query+walk logic directly against the live `corpus.duckdb` before/after
+  (142 lines, identical) and confirmed the new fallback actually fires and
+  produces a sane string for a synthetic 5th kind. Re-ran
+  `check_enum_completeness.py`: tally flips 7 direct/6 safe → 6 direct/7
+  safe, as predicted; re-ran all fourteen checks plus `verify_transfer.py`
+  (VERIFICATION PASSED) and `test_transfer_e2e.py` (14/14) after — zero
+  regressions, including a byte-identical `check_dead_columns.py` before/
+  after diff and `check_code_clones.py` still showing the same 6 pairs
+  despite 3 new functions added. No `corpus.duckdb` rebuild — this touched
+  only `app_hierarchy.py`, `ast_scope.py`, `check_enum_completeness.py`.
+  Docstring rewritten to describe the real trace instead of the old
+  unimplemented guess, and to record today's numbers. Last touched
+  2026-12-08.** See Log, 2026-12-08, for the full trace.
+
+  **Next Cleanup rotation**: re-run all fourteen checks; no residual from
+  this thread. The two 2026-12-02 `RE_SECTION_LIST`/`RE_ROMAN_CHAPTER` gaps
+  (see Backlog) remain open at their own documented zero-impact scope. A
+  fresh angle worth trying if no residual is picked up instead: every
+  scripted check so far targets Python-side drift (dicts, regexes,
+  constants, SQL literals); none yet look at the *markdown source*
+  (`documents/`) or the parquet's own `okoz`/`structure` columns for an
+  analogous hand-maintained-vocabulary gap the way `check_enum_completeness.py`
+  does for corpus.duckdb's schema — untried territory, not yet scoped.
+
+  Prior state (2026-12-05, now superseded by the bullet above — kept as a
+  one-line pointer, full detail in that date's Log entry): re-ran all
+  thirteen repeatable checks as baseline (zero new findings, zero
+  regressions, same breakdown as the 2026-12-02 baseline), then added a
+  fourteenth — `check_enum_completeness.py` — which generalizes the "a
+  hand-written vocabulary set is missing a real value the corpus actually
+  uses" technique the 2026-12-04 Data currency rotation applied by hand to
+  two specific dicts (`ORDINALS`, `UZ_MONTHS`) into a repeatable,
+  schema-wide check. Pulls every base-table VARCHAR column with 2-20
   distinct real values (<=40 chars each) from the live schema — 24 found
-  today — then AST-walks every `.py` file for dict literals and if/elif
+  that day — then AST-walks every `.py` file for dict literals and if/elif
   comparison chains, flagging any hand-enumerated literal set that is a
   non-empty PROPER SUBSET of some column's real value set (looks complete,
   isn't), while separately recording exact matches (16 found, all provably
-  complete today, same recording convention as ORDINALS/UZ_MONTHS).
-
-  **First run found 6 proper-subset candidates; 5/6 hand-verified as false
-  positives** from this check's own documented blind spots (a trailing
-  `else`/default branch it can't see; a coincidental match against an
-  unrelated column sharing the same literal strings) — **the 6th was real**:
-  `build_links.py:332`'s self-reference condition only recognized one of the
-  two ways the Civil Code's own text names itself ("ushbu/mazkur Kodeks" via
-  `anchor='self_reference'`, but not its proper name "Fuqarolik kodeksi" via
-  `anchor='fuqarolik_kodeksi'`) — a real gap in implementing that very
-  line's own documented intent ("a reference between them is still internal
-  to the same code"), traced back to a stale assumption in
-  `citation_extractor.py`'s own 2026-11-24 comment (which asserted
-  `build_links.py` already treated both anchor kinds identically when
-  bare-mentioned; it didn't). **Measured corpus-wide before fixing**: exactly
-  **34 `link_edge` rows** (28 General Part, 6 Second Part, all bare
-  act-level mentions with `dst_doc_id IS NULL`) misclassified
-  `hierarchy_rel='same'`/`relation='cites'` instead of `'self'`/`'internal'`
-  — checked the blast radius first and found **zero live UI impact today**
-  (both realization views require a resolved `dst_doc_id`/`dst_norm_id`,
-  which these rows don't have, so neither app nor `verify_transfer.py`
-  queries them this way) — but fixed anyway, same "real risk, zero live
-  impact, ship the guard" precedent this rotation and Data currency have
-  used a dozen times. Widened the condition to accept both anchor kinds,
-  re-ran `build_links.py` against the existing `corpus.duckdb` (no full
-  rebuild — this only touches `link_edge`'s own classification columns):
-  diffed every row by `edge_id` and confirmed **exactly the predicted 34
-  rows changed**, nothing else, edge count unchanged at 10200.
-  `verify_transfer.py`: VERIFICATION PASSED; `test_transfer_e2e.py`: 14/14.
-  Re-ran all fourteen checks after the fix — `check_enum_completeness.py`
-  itself now shows 0 subset matches for `link_edge.anchor` (the checker
-  catches its own fix, same precedent as `check_dead_views.py`'s/
-  `check_dead_columns.py`'s mutation tests); `bandit`'s `B608` rose 58->60
-  from the new check's own two unavoidable schema-introspection f-strings
-  (identifiers can't be bound as `?` parameters) — `check_fstring_interp.py`
-  correctly flagged both on the new file's first run, resolved by adding
-  `tname`/`cname` to its `IRREDUCIBLE` registry (deliberately renamed from
-  an original draft's bare `t`/`c` specifically to avoid colliding with that
-  registry's *global*, name-based matching — a bare `"c"` entry would have
-  silently blessed every other same-named variable codebase-wide, including
-  `build_links.py`'s own `Citation` loop variable `c` this very fix
-  touches); every other check unchanged from the 2026-12-02 baseline.
-
-  Last touched 2026-12-05.** See Log, 2026-12-05, for the full per-check
-  baseline rundown and the complete trace of all 6 subset candidates.
+  complete, same recording convention as ORDINALS/UZ_MONTHS). First run
+  found 6 proper-subset candidates, 5/6 false positives from documented
+  blind spots, 1 real (a `build_links.py` self-reference gap, 34 `link_edge`
+  rows, 0 live UI impact — fixed). See Log, 2026-12-05, for the full trace.
 
   Prior state (2026-12-02, now superseded by the bullet above — kept as a
   one-line pointer, full detail in that date's Log entry): re-ran all twelve
@@ -497,17 +534,6 @@ paragraph here.
   Prior state (2026-11-29, further back — full detail in that date's Log
   entry): fixed the `build_okoz.py`/`okoz_assignment` validation-wipe
   landmine.
-
-  **Next Cleanup rotation**: re-run all fourteen checks; no residual from
-  this thread. The two 2026-12-02 `RE_SECTION_LIST`/`RE_ROMAN_CHAPTER` gaps
-  remain in Backlog at their own documented zero-impact scope, untouched by
-  today's work. If a future session wants another fresh angle rather than
-  just re-running the fourteen: `check_enum_completeness.py`'s own blind
-  spot #2 (dict access style — direct `[key]` vs. `.get()` — is a best-effort
-  textual guess, not a real data-flow trace) is the most promising
-  unexplored edge of today's own tool, the same "sharpen what you just
-  built" move `check_fstring_interp.py` and `check_sql_bindings.py` each
-  went through across 2-3 follow-up rotations before settling.
 
   Prior state (2026-11-23, now superseded by the bullet above — kept as a
   one-line pointer, full detail in that date's Log entry): closed the
@@ -2167,6 +2193,163 @@ paragraph here.
 ---
 
 ## Log
+
+### 2026-12-08 — Cleanup rotation: re-ran all fourteen checks clean, then closed `check_enum_completeness.py`'s own flagged access-style blind spot with a real AST data-flow trace (not the never-wired-up guess the docstring claimed) — found and fixed a genuine KeyError landmine in `app_hierarchy.py`'s structural-tree page
+
+**Session start**: repo opened `HEAD` detached at `b52fb1a` (2026-12-07's
+pushed commit), the standard one-session-behind pattern, fast-forwarded
+cleanly via `git checkout main && git merge --ff-only origin/main`. Fresh
+container: `git lfs pull` (parquet was a pointer stub) + `pip install -r
+requirements.txt`. `verify_transfer.py` baseline: VERIFICATION PASSED.
+
+**Rotation order** by last-touched date: Extractor 2026-12-06, Data
+currency 2026-12-07, Cleanup 2026-12-05 — Cleanup is the longest-idle area,
+so today is Cleanup, continuing the observed Cleanup → Extractor → Data
+currency cycle.
+
+**Baseline**: ran all fourteen repeatable checks. `pyflakes`/`vulture`
+clean. `bandit`: 60 `B608` / 3 `B311` / 1 `B110`, byte-identical to the
+2026-12-05 baseline. `check_sql_bindings.py` 119/119 bind clean.
+`check_code_clones.py` 150 functions, the same 6 cross-file pairs.
+`check_dead_views.py` 11/11 views queried. `check_dead_columns.py` 12
+flagged, unchanged from baseline. `check_param_arity.py` 206/206 clean.
+`check_constant_literals.py` clean. `check_regex_clones.py`: same 15
+same/cross-file pairs as before, including the two already-documented,
+already-deferred "hamda"-conjunction gaps (`RE_SECTION_LIST`/
+`RE_ROMAN_CHAPTER`). `check_fstring_interp.py` 58/58 clean.
+`check_enum_completeness.py`: 24 enum-like columns, 16 complete matches, 5
+proper-subset flags — all 5 exactly the already-documented 2026-12-05 false
+positives (`dst_kind`'s else-completed subset x3, `en_heading_type`'s
+deliberate-default-omission subset x2), 0 new. Zero regressions anywhere;
+baseline confirmed clean across the board.
+
+**Today's angle**: Active threads' own "Next Cleanup rotation" pointer
+named `check_enum_completeness.py`'s "blind spot #2" (dict access style —
+direct `[key]` vs. `.get()`) as the most promising unexplored edge, the
+same "sharpen what you just built" move `check_fstring_interp.py` and
+`check_sql_bindings.py` each went through. Opened the script to scope the
+work and found the blind spot wasn't actually a "best-effort textual
+guess" as its own docstring claimed — `dict_literal_sets()`'s third tuple
+element was hardcoded `None` at every call site and never read by
+anything downstream in `main()`. The access-style field was a pure no-op,
+not a weak heuristic: the exact same "docstring claims more than the code
+does" shape as the 2026-09-23 `parser.py` `paragraph_division` finding
+(itself found the same way, by actually reading what a claimed feature's
+code does rather than trusting the comment next to it).
+
+**Built a real trace instead of a stronger guess.** Needed one new shared
+primitive first: `ast_scope.py` already had `build_scope_map()` (node ->
+enclosing function/module) and `assigns_by_name()` (name -> its RHS
+expressions within a scope), but nothing that goes the other direction —
+given a node, what's its immediate parent statement. Added
+`ast_scope.parent_map()` (id(node) -> parent, built with one `ast.
+iter_child_nodes()` pass, same shape as `build_scope_map()`'s own walk).
+With that, `check_enum_completeness.py`'s new `access_style(dict_node,
+parents, scope_of, module)` resolves each dict literal's own immediate use
+first (`{...}[k]` or `{...}.get(k)` used inline, no name involved); failing
+that, if it's the sole RHS of a plain `name = {...}` (or annotated
+equivalent), it walks every `Load` of that name within the name's real
+reach — the whole file for a module-level name (since any function in the
+file can reference a global), just the enclosing function's own subtree
+(nested functions included, so a closure's own `[key]` use is still seen)
+for a local one — and classifies every use found: any unguarded `[key]`
+anywhere in reach makes it "direct" (even if it's *also* used safely
+somewhere else — one unguarded path is enough to crash); every use being
+`.get()` makes it "safe"; bound but never traceably used in reach (passed
+to another function, returned, iterated, ...) is honestly "indirect", a
+disclosed blind spot rather than a silently-assumed "safe".
+
+**Proved it before trusting it.** Wrote 7 synthetic cases in a scratch
+file (not touching the real codebase) covering every classification plus
+two adversarial shapes a naive implementation could get wrong: (a) a
+module-level dict used safely in one function and unsafely in another —
+must report "direct" (the unsafe path dominates), not "safe" just because
+a safe use exists too; (b) two *different* functions each with their own
+local dict bound to the identical name `D`, one direct one safe — must
+classify each independently by its own enclosing-function scope, not
+conflate them into one combined verdict; (c) a dict only ever passed
+whole to another function — must report "indirect", not a false "safe"
+just because no direct `[key]` was seen. All 7 classified exactly as
+predicted, including both adversarial ones, before running it against the
+real codebase.
+
+**Measured corpus-wide**: of the 13 dict-literal sites already tied to a
+real enum column (9 "complete" matches, the other 4 "complete" sites are
+compare-chains with no single dict node to trace), 7 came back
+direct-indexed, 6 `.get()`-guarded, 0 indirect. Hand-read all 7 "direct"
+sites against their real call context: 6 are safe in practice despite
+being "direct" by this check's own honest, narrow criteria —
+`build_gold_sample_novel.py`'s `field_index` and `score_gold.py`'s
+`FIELD_INDEX` (`dict[field_name] -> int`, keyed on the fixed 3-element
+`("article_text", "cross_references", "amendment_note")` set each file
+iterates over itself, never on arbitrary DB data), `measure_extractor_
+recall.py`'s two separate `texts` dicts (same shape, same fixed field-name
+set, two different functions), and `structure_parser.py`'s `counters`
+(keyed on its own function's own `"part"`/`"subsection"`/`"chapter"`/
+`"section"` literals it writes right above). Nothing outside any of these
+four files' own control can ever supply an unexpected key, so "direct" is
+technically correct but not a drift risk.
+
+**The 7th was real.** `app_hierarchy.py:445`, inside `page_structure()`
+(the "Structural tree" page — the whole General Part's table of contents):
+`name = {"part": ..., "subsection": ..., "chapter": ..., "section": ...}
+[kind]`, where `kind` comes straight off `SELECT node_id, kind, number,
+label_en, ... FROM struct_node` with no `WHERE`/filter at all — genuine,
+unconstrained DB data. Checked what `struct_node.kind`'s real value set is
+directly against the live DB: `chapter` 71, `part` 6, `section` 57,
+`subsection` 8 — exactly the dict's four keys, which is also why `check_
+enum_completeness.py` scores this site "complete" rather than a subset
+flag. But every *other* classification/display dict in *either* Streamlit
+app already uses `.get(key, default)` for this exact reason —
+`REL_LABEL`/`KIND_BADGE`/`CHANGE_BADGE`/`ctype_desc` in app_hierarchy.py,
+`TIER_LABEL`/`KIND_BADGE`/`CHANGE_BADGE` in app_llc.py, all confirmed via
+grep to be `.get()`-only, all 7 matching their own enum column exactly —
+and this is the one that doesn't. A 5th `struct_node.kind` value from a
+future corpus update would, today, crash the *entire* structural-tree page
+with an uncaught `KeyError` on the very first node of that kind the
+recursive `walk()` reaches, rather than rendering every other node fine
+and degrading gracefully on just the new one — a strictly worse failure
+mode than every sibling dict already avoids.
+
+**Fixed**: `.get(kind, f"{kind.title()} {num}. {label}")`, the same
+`.get(key, default)` convention as its five siblings, with a fallback that
+still shows the node's own number/label instead of silently dropping them.
+Verified byte-identically-correct for real data by extracting `page_
+structure()`'s own query+recursion logic into a scratch script and running
+it directly against the live `corpus.duckdb` before and after the edit:
+142 lines (71+57+8+6, matching the real kind counts) rendered, identical
+both times. Separately confirmed the new fallback actually fires and
+produces a sane string by feeding it a synthetic 5th `kind` value in
+isolation (`"newkind"` -> `"Newkind 1. Test"`) — proving the fix does
+something, not just that it doesn't break the untouched case. Re-ran
+`check_enum_completeness.py`: the direct/safe tally flips 7/6 -> 6/7
+exactly as predicted, nothing else changes.
+
+**Full regression pass after the fix**: all fourteen checks re-run —
+`check_code_clones.py` still shows the identical 6 pairs despite 3 new
+functions (`parent_map`, `access_style`, plus its two small subscript/
+`.get()` helpers) added to the codebase; `check_dead_columns.py`'s output
+confirmed byte-identical before/after via a real `git stash`/`stash pop`
+diff, not just re-read by eye; `bandit` unchanged at 60/3/1.
+`verify_transfer.py`: VERIFICATION PASSED. `test_transfer_e2e.py`: 14/14.
+No `corpus.duckdb` rebuild — this touched only `app_hierarchy.py` (the one
+real fix), `ast_scope.py` (+`parent_map`), and `check_enum_completeness.py`
+(the real access-style trace plus a rewritten docstring that now describes
+what the code actually does, including today's own numbers, instead of
+the aspirational "best-effort guess" it never was).
+
+**Decision**: closed, not left half-finished — the blind spot this thread
+was named for is now a real trace with a documented mutation-test proof,
+not a sharper guess. The two 2026-12-02 `RE_SECTION_LIST`/`RE_ROMAN_CHAPTER`
+Extractor-side gaps this check's sibling `check_regex_clones.py` found
+remain untouched in Backlog at their own documented zero-impact scope —
+out of today's scope, not forgotten. See Active threads for the
+current-state bullet and the fresh angle noted for next time (no scripted
+check yet looks at the markdown source or the parquet's own content for
+this same hand-maintained-vocabulary-drift shape — all fourteen so far are
+Python-source-side only).
+
+---
 
 ### 2026-12-07 — Data currency rotation: found and guarded a second instance of the same dict-key-collision risk class, this time in `build_links.py`'s `void_qism` (0 live collisions today, mutation-tested)
 

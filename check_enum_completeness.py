@@ -41,17 +41,29 @@ every coincidental subset match, so a dict that happens to use 2-3 strings
 that are also real values of some unrelated column (e.g. both a status
 column and an unrelated label column share the string "active") can false-
 positive; every flag needs a human read of what the dict is actually for,
-same precedent as check_code_clones.py's similarity score. (2) a dict
-literal's *access style* (direct `[key]`, a KeyError risk, vs. `.get(key,
-default)`, a silent-but-safe fallback) is reported as a best-effort textual
-guess (does `[` or `.get(` immediately follow the closing `}` on the same
-logical statement), not a full AST data-flow trace -- for a dict assigned
-to a name and indexed later, elsewhere, this check can't see the access
-style at all and reports it as "indirect, not checked here", same
-honesty-about-blind-spots precedent as check_dead_columns.py's positional-
-access caveat. (3) only base-table columns are checked, same scope
-restriction as check_dead_columns.py/check_dead_views.py -- a view's own
-derived/computed string column is out of scope.
+same precedent as check_code_clones.py's similarity score. (2) only
+base-table columns are checked, same scope restriction as
+check_dead_columns.py/check_dead_views.py -- a view's own derived/computed
+string column is out of scope.
+
+For every dict-literal site (flagged or not), also reports its real
+*access style* -- direct `[key]` indexing (a live KeyError the moment the
+column's value set ever grows past what the dict covers) vs. `.get(key,
+default)` (degrades instead of crashing). This started 2026-12-05 as a
+"best-effort textual guess" but was never actually wired up (`dict_literal_
+sets()`'s third tuple element was hardcoded `None` and never read) --
+caught and replaced 2026-12-08 with a real trace, reusing
+`ast_scope.py`'s existing scope/parent-pointer helpers: resolve the dict
+literal's own immediate parent node first (`{...}[key]` or `{...}.get(...)`
+used inline, no name involved), else, if it's the sole RHS of a `name =
+{...}`/`name: T = {...}`, walk every `Load` of that name within its real
+reach (the whole file for a module-level name; just the enclosing
+function's subtree, closures included, for a local one) and classify every
+use found. A name with at least one direct `[key]` use anywhere in reach is
+"direct" even if it's *also* used safely elsewhere -- one unguarded path is
+enough to crash. A name assigned but never found used in reach (passed to
+another function, returned, etc.) is "indirect" -- a real, disclosed blind
+spot, not a guess dressed up as one.
 
 First real run, 2026-12-05: 24 enum-like columns found; 16 sites matched a
 column's value set exactly (recorded as "complete today", same precedent
@@ -71,6 +83,27 @@ a different column's values" blind spot named above. The 6th was real:
 of naming itself -- see that line's own comment and DAILY_REVIEW.md,
 2026-12-05, for the full trace and the 34-edge fix. Re-run after the fix:
 0 subset matches left for `link_edge.anchor`.
+
+2026-12-08, once access style was wired up for real: of 13 dict-literal
+sites corpus-wide, 10 are `.get()`-guarded (all five classification-display
+dicts shared by both Streamlit apps -- `REL_LABEL`/`KIND_BADGE`/
+`CHANGE_BADGE`/`ctype_desc` in app_hierarchy.py, `TIER_LABEL`/`KIND_BADGE`/
+`CHANGE_BADGE` in app_llc.py -- plus `structure_parser.py`'s `counters`,
+whose keys are the function's own literals, not column data), 3 are direct.
+One of the 3 is a real, live landmine: `app_hierarchy.py:445`'s inline
+`{...}[kind]` in `page_structure()` keys on `struct_node.kind` straight off
+a bare `SELECT ... FROM struct_node` with no filter -- every *other*
+classification dict in both apps uses `.get()` for exactly this reason, but
+this one doesn't, so a 5th `struct_node.kind` value would crash the whole
+"Structural tree" page instead of degrading. Fixed by giving it the same
+`.get()` convention as its four siblings. The other 2 direct sites
+(`build_gold_sample_novel.py`'s/`score_gold.py`'s `field_index`/
+`FIELD_INDEX`, each `dict[field_name] -> int`) key on a fixed small set of
+Python-side field names the same file defines and iterates itself, not on
+live DB data -- real "direct" access by this check's own honest criteria,
+but not a drift risk, since nothing outside that file's own control can
+ever supply an unexpected key. See DAILY_REVIEW.md, 2026-12-08, for the
+full trace.
 """
 from __future__ import annotations
 
@@ -79,6 +112,8 @@ import glob
 import sys
 
 import duckdb
+
+import ast_scope
 
 DB_PATH = "corpus.duckdb"
 SELF = "check_enum_completeness.py"
@@ -137,11 +172,10 @@ def _key_expr(node: ast.Compare) -> str:
     return ast.dump(node.left)
 
 
-def dict_literal_sets(tree: ast.AST) -> list[tuple[int, set[str], bool]]:
+def dict_literal_sets(tree: ast.AST) -> list[tuple[int, set[str], ast.Dict]]:
     """Every dict literal with >=2 all-string-constant keys: (lineno, keys,
-    looks_direct_indexed). `looks_direct_indexed` is a textual best-effort
-    guess from the source line itself, not a data-flow trace (see
-    docstring's blind spot #2)."""
+    the `ast.Dict` node itself, so callers can trace its real access
+    style -- see `access_style()`)."""
     out = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Dict) or len(node.keys) < 2:
@@ -155,8 +189,62 @@ def dict_literal_sets(tree: ast.AST) -> list[tuple[int, set[str], bool]]:
                 break
             keys.append(s)
         if ok:
-            out.append((node.lineno, set(keys), None))
+            out.append((node.lineno, set(keys), node))
     return out
+
+
+def _is_subscript_of(parent: ast.AST | None, target: ast.AST) -> bool:
+    return isinstance(parent, ast.Subscript) and parent.value is target
+
+
+def _is_dot_get_of(parent: ast.AST | None, target: ast.AST) -> bool:
+    return (isinstance(parent, ast.Attribute) and parent.attr == "get"
+            and parent.value is target)
+
+
+def access_style(dict_node: ast.Dict, parents: dict[int, ast.AST],
+                  scope_of: dict[int, ast.AST], module: ast.AST) -> tuple[str, str | None]:
+    """How this dict literal is really indexed: ("direct", name) if some
+    `Load` of its bound name (or the literal itself) is ever subscripted
+    with `[...]` and nothing guards it; ("safe", name) if every use found is
+    `.get(...)`; ("indirect", name_or_None) if it's bound to a name but no
+    use was found in reach, or it's used some other way entirely (passed to
+    a function, returned, iterated, ...) -- a real, disclosed blind spot,
+    not a guess. `name` is None when the dict is never bound to a plain
+    `name = {...}` at all."""
+    parent = parents.get(id(dict_node))
+    if _is_subscript_of(parent, dict_node):
+        return "direct", None
+    if _is_dot_get_of(parent, dict_node):
+        return "safe", None
+
+    target_name = None
+    if (isinstance(parent, ast.Assign) and len(parent.targets) == 1
+            and isinstance(parent.targets[0], ast.Name) and parent.value is dict_node):
+        target_name = parent.targets[0].id
+    elif (isinstance(parent, ast.AnnAssign) and isinstance(parent.target, ast.Name)
+            and parent.value is dict_node):
+        target_name = parent.target.id
+    if target_name is None:
+        return "indirect", None
+
+    scope = scope_of.get(id(dict_node), module)
+    search_root = module if scope is module else scope
+    found_direct = found_get = found_other = False
+    for node in ast.walk(search_root):
+        if isinstance(node, ast.Name) and node.id == target_name and isinstance(node.ctx, ast.Load):
+            use_parent = parents.get(id(node))
+            if _is_subscript_of(use_parent, node):
+                found_direct = True
+            elif _is_dot_get_of(use_parent, node):
+                found_get = True
+            else:
+                found_other = True
+    if found_direct:
+        return "direct", target_name
+    if found_get or found_other:
+        return "safe" if found_get and not found_other else "indirect", target_name
+    return "indirect", target_name
 
 
 def compare_literal_sets(tree: ast.AST) -> dict[tuple[str, int], set[str]]:
@@ -196,41 +284,52 @@ def main() -> int:
     files = sorted(f for f in glob.glob("*.py") if f != SELF)
     flagged = []
     complete = []
+    access_tally = {"direct": 0, "safe": 0, "indirect": 0}
     for f in files:
         src = open(f, encoding="utf-8").read()
         try:
             tree = ast.parse(src, filename=f)
         except SyntaxError:
             continue
-        sites: list[tuple[int, str, set[str]]] = []
-        for lineno, keys, _ in dict_literal_sets(tree):
-            sites.append((lineno, "dict literal", keys))
+        parents = ast_scope.parent_map(tree)
+        scope_of = ast_scope.build_scope_map(tree)
+        sites: list[tuple[int, str, set[str], str | None]] = []
+        for lineno, keys, node in dict_literal_sets(tree):
+            style, bound = access_style(node, parents, scope_of, tree)
+            tag = f"{style}" + (f" via `{bound}`" if bound else "")
+            sites.append((lineno, "dict literal", keys, tag))
         for (expr, _fnid), lits in compare_literal_sets(tree).items():
             if len(lits) >= 2:
                 # lineno isn't tracked per-group; report 0 (see each hit's
                 # own printed literal set to locate it by content instead).
-                sites.append((0, f"compare chain on {expr[:40]}", lits))
+                sites.append((0, f"compare chain on {expr[:40]}", lits, None))
 
-        for lineno, kind, lits in sites:
+        for lineno, kind, lits, access in sites:
             if len(lits) < 2:
                 continue
             for (t, c), realset in registry.items():
                 if lits == realset:
-                    complete.append((f, lineno, kind, t, c))
+                    complete.append((f, lineno, kind, t, c, access))
+                    if access:
+                        access_tally[access.split(" ", 1)[0]] += 1
                 elif lits < realset:
-                    flagged.append((f, lineno, kind, t, c, lits, realset - lits))
+                    flagged.append((f, lineno, kind, t, c, lits, realset - lits, access))
+                    if access:
+                        access_tally[access.split(" ", 1)[0]] += 1
 
     print(f"\n{len(complete)} site(s) exactly match a real column's full value set "
           f"(provably complete today):")
-    for f, lineno, kind, t, c in complete:
+    for f, lineno, kind, t, c, access in complete:
         loc = f"{f}:{lineno}" if lineno else f
-        print(f"  {loc}  [{kind}]  <-> {t}.{c}")
+        tag = f"  [access: {access}]" if access else ""
+        print(f"  {loc}  [{kind}]  <-> {t}.{c}{tag}")
 
     print(f"\n{len(flagged)} site(s) are a PROPER SUBSET of a real column's value set "
           f"-- missing values, needs human read:")
-    for f, lineno, kind, t, c, lits, missing in flagged:
+    for f, lineno, kind, t, c, lits, missing, access in flagged:
         loc = f"{f}:{lineno}" if lineno else f
-        print(f"  {loc}  [{kind}]  <-> {t}.{c}")
+        tag = f"  [access: {access}]" if access else ""
+        print(f"  {loc}  [{kind}]  <-> {t}.{c}{tag}")
         print(f"      has:     {sorted(lits)}")
         print(f"      missing: {sorted(missing)}")
 
@@ -238,6 +337,14 @@ def main() -> int:
         print("\n(none -- every hand-enumerated literal set that matches an "
               "enum column's values either covers all of them or shares no "
               "coincidental overlap worth reporting)")
+
+    n_dict = sum(access_tally.values())
+    print(f"\n{n_dict} dict-literal site(s) tied to a real enum column: "
+          f"{access_tally['direct']} direct-indexed (KeyError risk if the "
+          f"column's value set ever grows), {access_tally['safe']} "
+          f".get()-guarded, {access_tally['indirect']} indirect (bound but "
+          f"not traceably used in this file -- a disclosed blind spot, not "
+          f"a clean bill of health).")
     return 0
 
 

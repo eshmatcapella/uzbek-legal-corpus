@@ -34,6 +34,23 @@ def build_scope_map(tree: ast.AST) -> dict[int, ast.AST]:
     return scope_of
 
 
+def parent_map(tree: ast.AST) -> dict[int, ast.AST]:
+    """Map id(node) -> its immediate AST parent (None for `tree` itself).
+    Needed to tell, for a given node, how it's actually *used* in the
+    statement right around it (e.g. is this dict literal the direct object
+    of a `[...]` subscript, or of a `.get(...)` call) -- `ast.walk()` alone
+    only gives descendants, never a way back up."""
+    parents: dict[int, ast.AST] = {id(tree): None}
+
+    def walk(node: ast.AST) -> None:
+        for child in ast.iter_child_nodes(node):
+            parents[id(child)] = node
+            walk(child)
+
+    walk(tree)
+    return parents
+
+
 def assigns_by_name(scope: ast.AST) -> dict[str, list[ast.AST]]:
     """Every `Assign`/`AnnAssign` right-hand side within `scope`, keyed by the
     assigned name. Only single-target `Name = ...` (or annotated `Name: T =

@@ -445,7 +445,7 @@ def page_structure() -> None:
             name = {"part": f"**Part {num}. {label}**",
                     "subsection": f"**Subsection {num}. {label}**",
                     "chapter": f"Chapter {num}. {label}",
-                    "section": f"§ {num}. {label}"}[kind]
+                    "section": f"§ {num}. {label}"}.get(kind, f"{kind.title()} {num}. {label}")
             lines.append("&nbsp;" * indent * 4 + name + rng + badge)
             walk(nid, indent + 1)
 
