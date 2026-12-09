@@ -746,6 +746,91 @@ def main() -> int:
               "agrees with what's stored, for every amendment clause",
               f"{len(drifted)} drifted: {drifted}" if drifted else "")
 
+        # RE_SHORT_OTHER_CODE (added 2026-12-06) guards exactly four self-
+        # defined 2-letter short code aliases that can precede a modda/bob
+        # clause inside an FK/CC anchor window without RE_STOP catching them
+        # — MK/SK/OK/GK, found by cataloguing every bare 1-2-letter+"K" token
+        # in a real anchor window. That catalog was scoped to K-ending
+        # tokens specifically. Generalizes the question (Extractor rotation,
+        # 2026-12-09, following the 2026-12-06 entry's own "worth checking
+        # whether any OTHER kind of per-document self-defined alias ... hides
+        # a similar gap" pointer): catalog EVERY self-naming alias in the
+        # corpus — any "(<TOKEN> deb yuritiladi)" parenthetical, not just
+        # ones with a "bundan buyon matnda" lead-in (measured 4 more lead-in
+        # spellings in real use: "bundan keyin(gi)", "bundan bo'yon", "bundan
+        # buyonmatida" — a typo concatenation) — and check whether ANY
+        # cataloged alias, not just MK/SK/OK/GK, sits directly in front of a
+        # citation `extract()` currently attributes to the Civil Code.
+        # Excludes "FK" itself (this project's own alias, legitimately
+        # unblocked) and any bare "kodeks*" token (the Code's OWN "(...
+        # Fuqarolik kodeksi deb yuritiladi)" self-naming clause, already
+        # correctly handled by RE_ANCHOR_CC matching the real anchor text
+        # earlier in the same clause). Measured corpus-wide against the real
+        # pipeline (same candidate-row filter and per-field extract() calls
+        # build_links.py uses): 10,348 candidate rows, 781 rows define at
+        # least one qualifying short (<=15 char, single-token) self-naming
+        # alias, 722 distinct alias tokens cataloged beyond MK/SK/OK/GK/FK —
+        # 0 sit directly in front of an FK-attributed citation today. Guards
+        # the latent failure mode going forward (a future corpus update could
+        # introduce a new short alias in this exact shape) rather than
+        # leaving today's negative result a one-time diagnostic.
+        #
+        # `check_regex_clones.py` now flags 3 new pairs because of the two
+        # regexes just below: `re_alias_def_`<->`RE_NAMING_PAREN` (0.731) and
+        # `pat`<->`RE_SHORT_OTHER_CODE`/`RE_STOP_ABBR` (0.733/0.714) —
+        # expected, same precedent as the already-documented 0.689
+        # RE_STOP_ABBR<->RE_SHORT_OTHER_CODE pair in citation_extractor.py:
+        # `re_alias_def_` is a deliberate generalization of RE_NAMING_PAREN's
+        # own "(... deb yuritiladi)" shape for a different purpose (cataloguing
+        # the alias, not blanking it), and `pat` deliberately checks the same
+        # "bare alias + genitive suffix" shape RE_SHORT_OTHER_CODE/RE_STOP_ABBR
+        # already check, generalized to an arbitrary cataloged token instead of
+        # a hardcoded alternation — not an accidental, independently-drifting
+        # copy.
+        re_alias_def_ = re.compile(
+            r"\(([^()]{1,80}?)\s+deb\s+yuritiladi\b[^()]*\)", re.IGNORECASE)
+        re_alias_token_ = re.compile(r"([A-Za-zʻʼ'-]{2,15})\s*$")
+        known_short_codes_ = {"MK", "SK", "OK", "GK", "FK"}
+        alias_fields_ = ("article_text", "cross_references", "amendment_note")
+        alias_cc_docs_ = (cx_.DOC_GENERAL, cx_.DOC_SPECIAL)
+        alias_fk_docs_ = {r[0] for r in con.execute(f"""
+            SELECT DISTINCT doc_id FROM {raw}
+            WHERE regexp_matches(coalesce(article_text, ''), 'bundan buyon matnda FK deb')
+        """).fetchall()}
+        alias_flags = []
+        for row_id, doc_id, doc_type, *alias_texts in con.execute(f"""
+            SELECT file_row_number, doc_id, doc_type, article_text, cross_references, amendment_note
+            FROM {raw}
+            WHERE regexp_matches(lower(coalesce(article_text,'') || ' ' || coalesce(cross_references,'')
+                                       || ' ' || coalesce(amendment_note,'')), 'kodeks|\\bfk\\b')
+        """).fetchall():
+            is_code_ = doc_id in alias_cc_docs_
+            for field, text in zip(alias_fields_, alias_texts):
+                if not text:
+                    continue
+                aliases = set()
+                for d in re_alias_def_.findall(text):
+                    tm = re_alias_token_.search(d.strip())
+                    if not tm:
+                        continue
+                    token = tm.group(1)
+                    if token.lower().startswith("kodeks") or token in known_short_codes_:
+                        continue
+                    aliases.add(token)
+                if not aliases:
+                    continue
+                for c in cx_.extract(text, allow_fk_alias=doc_id in alias_fk_docs_,
+                                      is_the_code=is_code_, doc_type=doc_type):
+                    pred = text[max(0, c.start - 20):c.start]
+                    for alias in aliases:
+                        pat = re.compile(r"\b" + re.escape(alias) + r"(?:ning|ga|da|dagi|ni|dan|si)?\s*$")
+                        if pat.search(pred):
+                            alias_flags.append((row_id, doc_id, field, alias, pred))
+        check(len(alias_flags) == 0,
+              "no self-naming alias besides MK/SK/OK/GK sits directly in front of "
+              "a citation attributed to the Civil Code",
+              f"{len(alias_flags)} flagged: {alias_flags}" if alias_flags else "")
+
         sup = con.execute(
             "SELECT count(DISTINCT doc_id) FROM v_act_currency WHERE derived_status='superseded'"
         ).fetchone()[0]

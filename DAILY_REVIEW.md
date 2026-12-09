@@ -46,95 +46,68 @@ thread closes, fold its outcome into Backlog (if a residual remains) or
 just let the Log entry be the permanent record — don't also keep growing a
 paragraph here.
 
-- **Extractor rotation — current state: followed this bullet's own "Next"
-  pointer from 2026-12-03, pick (1): hand-checked the 4 unverified candidate
-  rows for `gold_id` 87's quoted-"Qonun" false-stop (6888, 11799, 27079,
-  41274). **Re-measured the corpus-wide scope first** (same anchor-window,
-  `hard_limit`-bounded method `extract()` itself uses, not the original
-  2026-12-03 note's informal count): exactly **6** anchor windows corpus-wide
-  contain a capitalized "Qonun" directly after an opening quote mark, not 9
-  — the original note's count wasn't reproducible by this method, and one of
-  the 6 (row 14151) wasn't on its own "4 unverified" list either. Hand-read
-  all 5 non-`gold_id`-87 windows (6888, 11799, 14151, 27079, 41274) against
-  the raw text: **0/5 repeat the 3-article-loss shape** — every one is a
-  genuinely different act's own quoted title/heading/word-substitution
-  correctly stopping the scan, with no real Civil Code citation anywhere
-  after the trigger in any of them (confirmed by checking for any
-  `RE_CLAUSE`-shaped match after each trigger position and reading what it
-  actually names). This closes the follow-up: `gold_id` 87's bug is a
-  measured true 1-occurrence shape, not fixed, same precedent as every other
-  single-occurrence known_gap on this list — Backlog's own count corrected
-  from "9 anchor windows" to the re-measured 6.
+- **Extractor rotation — current state: followed the 2026-12-06 entry's own
+  fresh-angle pointer ("worth checking whether any OTHER kind of per-document
+  self-defined alias ... hides a similar gap for a different RE_STOP
+  alternative, not just RE_STOP_ABBR's short-code blind spot") to its logical
+  conclusion. Generalized past the "bundan buyon matnda" lead-in the 12-06
+  catalog assumed (measured 4 more real lead-in spellings: "bundan keyin(gi)",
+  "bundan boʻyon", "bundan buyonmatida" — a typo concatenation) and past
+  K-ending tokens specifically: catalogued EVERY self-naming "(<TOKEN> deb
+  yuritiladi)" alias corpus-wide, excluding "FK" itself and the Code's own
+  bare "kodeks*" self-reference, then ran the real extractor-driven check
+  (same candidate-row filter and per-field `extract()` calls `build_links.py`
+  uses, not a synthetic re-implementation) for whether ANY cataloged alias —
+  not just MK/SK/OK/GK — sits directly before a citation attributed to the
+  Civil Code. **10,348 candidate rows, 781 rows define a qualifying alias,
+  722 distinct tokens cataloged beyond MK/SK/OK/GK/FK, 0 flagged** — the
+  2026-12-06 fix was already complete; this generalizes the *proof* of that
+  from "4 confirmed codes" to "every self-naming alias in the corpus," not
+  just a re-check of the same 4. Shipped as a permanent `verify_transfer.py`
+  AC7 guard (53rd check) rather than leaving the negative result a one-time
+  diagnostic, mirroring the `void_qism`/`by_date_title` precedent for a
+  measured-zero finding. `check_regex_clones.py` gains 3 new pairs from the
+  two new regexes (`re_alias_def_`↔`RE_NAMING_PAREN` 0.731,
+  `pat`↔`RE_SHORT_OTHER_CODE`/`RE_STOP_ABBR` 0.733/0.714) — expected and
+  documented inline, same precedent as the already-known 0.689
+  RE_STOP_ABBR↔RE_SHORT_OTHER_CODE pair, not a drift risk.
 
-  **Also drew a fresh uniform gold batch** (seed 20261206, 40 windows) per
-  this bullet's other "Next" pick. Hand-read all 40 against the raw text
-  before merging: 15/40 turned out to be exact (row_id, anchor_start)
-  duplicates of already-existing gold records (not re-added); of the 25
-  genuinely new windows, found and fixed a real bug while reading gold_id 20
-  (row 5295): `citation_extractor.py`'s `RE_STOP_ABBR` only recognizes
-  3-5-letter code abbreviations (FPK, IPK, JPK, ...) — a 2-letter one like
-  "MK" (the Labor Code, self-abbreviated in that act's own text as "bundan
-  buyon matnda MK deb yuritiladi") falls through uncaught, so "MK
-  11-moddasining ikkinchi qismida" and "MKning 33-moddasi" inside an FK
-  anchor's window were misattributed to the Civil Code. **Catalogued every
-  1-2-letter+"K" token (any case) inside a real FK-anchor window
-  corpus-wide before fixing** (not a blind widen of `RE_STOP_ABBR`, which
-  would also have caught coincidental non-code tokens — EK "Ekspert
-  komissiyasi", HK "Havo kemasi", AK "aksiyadorlik kompaniyasi", UK/XK/IK/PK
-  one-off company/system names, KK a literal "KK.OO.YYYY" date-format
-  template): exactly four 2-letter abbreviations are confirmed, via their
-  own corpus-wide self-definitions, to genuinely name a different code — MK
-  (Mehnat kodeksi), SK (Soliq kodeksi), OK (Oila kodeksi), and GK (not
-  self-defined in this corpus, but confirmed via row 43800's own "“GKning
-  581-moddasi” soʻzlari “FKning 1141-moddasi” soʻzlari bilan
-  almashtirilsin"-style replacement instructions to be "Grazhdanskiy
-  Kodeks", the pre-1997 Soviet-era Civil Code in Russian — a different
-  document with different article numbers entirely, not the current FK
-  under a Russian name). Measured the live impact precisely before shipping:
-  **15 wrong `Citation` objects across 4 rows** (5295: 2; 6887: 11, one an
-  existing overlapping-anchor duplicate at the same position, unrelated to
-  this fix; 20122: 1; 32495: 1), hand-verified every one against the raw
-  text. **Deliberately shipped as a LOCAL per-clause skip (`continue`), not
-  folded into `RE_STOP`'s whole-window `break`**: rows 6887 and 20122 each
-  interleave several of these wrong MK/SK/OK citations with LATER, genuinely
-  correct FK citations in the very same anchor window (row 20122 alone has 5
-  real FK articles — 53, 541, 1023, 158, 157 — after its one wrong "SK
-  337-moddasi") — a `break` there would have discarded every one of those
-  real citations to remove one wrong one, far worse than the bug itself.
-  Shipped as a new `RE_SHORT_OTHER_CODE`, checked against just the clause's
-  own ~20-char immediate predecessor (not the accumulated gap `_is_stop()`
-  uses). Re-ran `build_links.py`/`build_llc.py` against the existing
-  `corpus.duckdb` (no rebuild): `link_edge` 10200 → 10186 (**-15 wrong
-  edges, +1 new correct `act`-level fallback** for row 5295's now-empty
-  window, net -14), diffed every row and confirmed exactly this set changed,
-  nothing else. 79/79 extractor self-tests pass; `test_transfer_e2e.py`
-  14/14; `verify_transfer.py` VERIFICATION PASSED; all 14 Cleanup checks
-  show the same baseline as 2026-12-05 (the new regex's own 0.689 similarity
-  to `RE_STOP_ABBR` in `check_regex_clones.py` is expected and documented in
-  the code comment, not a drift risk). **Kept `measure_extractor_recall.py`
-  in lockstep, same standing discipline as every prior `citation_extractor.py`
-  change**: its own naive detector doesn't understand `RE_SHORT_OTHER_CODE`'s
-  skip, so a first re-run showed 6 new false "real misses" (exactly the 6
-  anchor windows this fix touches); added a mirror exclusion, which fixed 5
-  of the 6 immediately but left 1 (row 6887, article 28) — the naive
-  regex only ever matches a single bare number attached to "-modda", so for
-  a LIST like "OK 23, 27 va 28-moddalari" it finds just "28", with "23, 27
-  va " sitting between "OK" and that match, outside the mirror's first,
-  too-narrow lookback. Fixed properly with a small list-continuation strip
-  (`RE_LIST_CONTINUATION`) before the lookback, not by just widening the
-  lookback distance further (which would risk the same false-exclusion-risk
-  class `RE_SHORT_OTHER_CODE` itself was designed to avoid). Re-ran: **real
-  misses 6→0 (article), 0 (chapter unchanged)**. **Pre-existing `gold_id` 110 (row
-  6887) corrected in place** — its own `expected` had baked in two of these
-  same wrong article-24 (really Oila kodeksi) citations ever since the
-  2026-12-03 WINDOW-cap-removal reconciliation first exposed them, without
-  anyone checking what "OK" actually named; removed, with a dated note.
-  Merged the 25 new windows as gold batch 23 (`gold_id` 885-909, uniform
-  random, seed 20261206); one dropped duplicate (row 37948) independently
-  re-hit the already-documented `gold_id` 196 known_gap at the identical
-  anchor, no new information. `score_gold.py`: **906/906 scored, 0 drift**,
-  precision 3659/3667 (99.8%), recall 3659/3691 (99.1%). Last touched
-  2026-12-06.** See Log, 2026-12-06, for the full trace.
+  **Also drew a fresh uniform gold batch** (seed 20261209, `build_gold_sample.py`
+  — the signature-stratified novel sampler's own widened pool is still
+  exhausted at 0/0, no corpus update has reopened it), same regression-check
+  role as batches 21-23. 40 drawn, 12/40 exact (row_id, field, anchor_start)
+  duplicates of existing gold records dropped, 28 genuinely new. Hand-read
+  all 28 against the raw text before merging (including a full-window check
+  on the one multi-citation case, row 29750, which directly exercises the
+  12-06 FK-vs-MK/SK/OK/GK boundary this session's own guard also covers):
+  **28/28 correct, 0 new known_gap** — a fully clean regression batch,
+  confirming extractor stability. Merged as gold_id 910-937; gold set
+  906→934, `score_gold.py`: **934/934 scored, 0 drift**, precision
+  3659/3667→3711/3719 (99.8%), recall 3659/3691→3711/3743 (99.1%). **Also
+  fixed a small pre-existing bookkeeping gap found while merging**: batch 23
+  (gold_id 885-909, built 2026-12-06) had been merged into `records` but its
+  own `_meta.batches` entry was never added — the same `_meta.batches`-drift
+  class the 2026-11-24 entry already found and fixed once before, just a
+  different instance of it slipping through again; added the missing entry
+  alongside today's own.
+
+  `measure_extractor_recall.py` baseline re-run first, as always: 0 real
+  misses (article/chapter/qism attachment), unchanged from 2026-12-06.
+  `verify_transfer.py`: VERIFICATION PASSED, 53 checks (one new);
+  `test_transfer_e2e.py` 14/14; all nine repeatable static-analysis checks
+  re-run with no new finding beyond the 3 expected regex-clone pairs noted
+  above. No `corpus.duckdb` rebuild — today found no extractor bug, so only
+  `gold_citations.json` and `verify_transfer.py` changed. Last touched
+  2026-12-09.** See Log, 2026-12-09, for the full trace.
+
+  Prior state (2026-12-06, now superseded by the bullet above — kept as a
+  one-line pointer, full detail in that date's Log entry): closed the
+  `gold_id` 87 quoted-"Qonun" follow-up (0/5 candidates repeat it; true
+  corpus-wide count re-measured at 6, not 9); drew gold batch 23 and found a
+  real bug — RE_STOP_ABBR's 2-letter other-code blind spot (MK/SK/OK/GK),
+  misattributing 15 citations across 4 rows — fixed as a local per-clause
+  skip (`RE_SHORT_OTHER_CODE`), not a window-wide break; `link_edge`
+  10200→10186 (net -14).
 
   Prior state (2026-12-03, now superseded by the bullet above — kept as a
   one-line pointer, full detail in that date's Log entry): drew uniform gold batch 23 (seed
@@ -331,23 +304,28 @@ paragraph here.
   second-qism gap) — gold set 841→881, precision 99.73%→99.7%, recall
   99.18%→99.2%.
 
-  **Next Extractor rotation**: both of this entry's own follow-ups were
-  completed 2026-12-06 (see the current-state bullet above) — the quoted-
-  "Qonun" false-stop is a confirmed 1-occurrence shape (0/5 other candidates
-  repeat it), and gold batch 23 is merged. Run `measure_extractor_recall.py`
-  first as always. 3 known_gap items remain open at their own documented
-  single-occurrence scope: `gold_id` 370 ("moddsi" typo), `gold_id` 87
-  (quoted-"Qonun" false-stop), `gold_id` 863 (the `hamda`-second-qism gap).
-  The uniform gold sampler can be redrawn with a fresh `--seed` as a
-  repeatable regression check (906 records now, up from 881); the novel
+  **Next Extractor rotation**: the 2026-12-06 fresh angle (self-defined
+  alias blind spots beyond MK/SK/OK/GK) is now closed for good — generalized
+  to every alias in the corpus and shipped as a permanent guard 2026-12-09
+  (see the current-state bullet above), not just re-checked. Run
+  `measure_extractor_recall.py` first as always. 3 known_gap items remain
+  open at their own documented single-occurrence scope: `gold_id` 370
+  ("moddsi" typo), `gold_id` 87 (quoted-"Qonun" false-stop), `gold_id` 863
+  (the `hamda`-second-qism gap) — none crosses the project's own
+  fix-vs-defer threshold yet. The uniform gold sampler can be redrawn with a
+  fresh `--seed` again (934 records now, up from 906; two clean batches in a
+  row — 2026-11-27 excepted — suggests common shapes are well-covered, but a
+  uniform draw is cheap insurance against a regression in them); the novel
   sampler is still genuinely empty (0/0) and won't move without a real
-  corpus update. One fresh angle worth trying: today's `RE_SHORT_OTHER_CODE`
-  fix was itself found by hand-reading a gold batch, not by a dedicated
-  scan — worth checking whether any OTHER kind of per-document self-defined
-  alias (the "(bundan buyon matnda X deb yuritiladi)" pattern catalogued
-  today has ~190 distinct abbreviations total) hides a similar gap for a
-  different RE_STOP alternative, not just RE_STOP_ABBR's short-code blind
-  spot.
+  corpus update. A fresh angle not yet tried: every `RE_STOP`-shaped
+  different-act-naming check so far has been found by hand-reading a gold
+  batch or by generalizing a found bug (short codes, now self-naming
+  aliases generally) — nothing has yet done the INVERSE sweep, cataloguing
+  every distinct word/phrase that actually precedes a dropped (not
+  misattributed) citation across every known_gap and already-fixed bug on
+  this list, to see whether they share a common shape `RE_STOP` itself could
+  generalize from, the way `RE_SHORT_OTHER_CODE` generalized from one found
+  instance to four.
 
 - **Data currency rotation — current state: followed the 2026-12-04 entry's
   own "Next" pointer literally — scan for any OTHER hand-built
@@ -594,13 +572,16 @@ paragraph here.
   known_gap — see Active threads and Log), to 906 via batch 23 (2026-12-06,
   UNIFORM random, seed 20261206; 25 genuinely new records after dropping 15
   exact-duplicate draws, 0 new known_gaps, but found and fixed a real
-  extractor bug — see Active threads and Log)** — see Active threads and Log
-  for the full detail. `gold_citations.json` (906 hand-verified anchor
-  occurrences, twenty-three batches — five uniform-random, eighteen
-  signature-stratified) + `score_gold.py` (the scorer) + `build_gold_sample.py`/
-  `build_gold_sample_novel.py` (the two samplers) now exist; current score
-  (post-2026-12-06 uniform batch 23, see Active threads and Log)
-  **precision 3659/3667 (99.8%), recall 3659/3691 (99.1%)**. Updating this
+  extractor bug — see Active threads and Log), to 934 via batch 24
+  (2026-12-09, UNIFORM random, seed 20261209; 28 genuinely new records after
+  dropping 12 exact-duplicate draws, 0 new known_gaps, 0 new bugs — a fully
+  clean regression batch — see Active threads and Log)** — see Active
+  threads and Log for the full detail. `gold_citations.json` (934
+  hand-verified anchor occurrences, twenty-four batches — six uniform-random,
+  eighteen signature-stratified) + `score_gold.py` (the scorer) +
+  `build_gold_sample.py`/`build_gold_sample_novel.py` (the two samplers) now
+  exist; current score (post-2026-12-09 uniform batch 24, see Active threads
+  and Log) **precision 3711/3719 (99.8%), recall 3711/3743 (99.1%)**. Updating this
   paragraph's own stale drift while here (several named gaps below had
   already been fixed on their own dated entries without this summary ever
   being revised — same drift class the 2026-11-15 "paragrifi" bookkeeping
@@ -2193,6 +2174,125 @@ paragraph here.
 ---
 
 ## Log
+
+### 2026-12-09 — Extractor rotation: generalized the 2026-12-06 RE_SHORT_OTHER_CODE finding from "4 confirmed K-ending short codes" to "every self-naming alias in the corpus, any lead-in spelling" (0 found, shipped as a permanent guard), then drew a fully clean uniform gold batch (28/28 correct) and fixed a small `_meta.batches` bookkeeping gap found along the way
+
+**Session start**: repo opened `HEAD` detached at `7c87a99` (2026-12-08's
+pushed commit), the standard one-session-behind pattern, fast-forwarded
+cleanly via `git checkout main && git merge --ff-only origin/main`. Fresh
+container: `git lfs pull` (parquet + `corpus.duckdb` were pointer stubs) +
+`pip install -r requirements.txt`. `verify_transfer.py` baseline:
+VERIFICATION PASSED, 52 checks.
+
+**Rotation order** by last-touched date: Extractor 2026-12-06, Data
+currency 2026-12-07, Cleanup 2026-12-08 — Extractor is the longest-idle
+area, so today is Extractor, continuing the observed rotation cycle.
+
+**Picked up the 2026-12-06 entry's own "Next Extractor rotation" fresh
+angle** rather than a known_gap item (all 3 remaining — `gold_id` 370/87/863
+— are still at their own documented single-occurrence scope, not worth
+re-litigating without new evidence): "worth checking whether any OTHER kind
+of per-document self-defined alias ... hides a similar gap for a different
+RE_STOP alternative, not just RE_STOP_ABBR's short-code blind spot." The
+2026-12-06 fix (`RE_SHORT_OTHER_CODE`) had only ever been proven against
+MK/SK/OK/GK — four short codes found by cataloguing bare 1-2-letter+"K"
+tokens specifically. The open question was whether the SAME failure shape
+(a self-defined alias for a different act, sitting directly before a
+modda/bob/paragraf clause, unrecognized by `RE_STOP`) could recur under a
+different alias spelling that isn't K-ending at all.
+
+**Catalogued every self-naming alias in the corpus, not just the
+"bundan buyon matnda" lead-in the 12-06 catalog implicitly assumed.** First
+checked how narrow that assumption actually was: searched every
+"(... deb yuritiladi)" naming parenthetical corpus-wide for its own lead-in
+phrase and found 4 more real spellings in use besides "bundan buyon
+matnda" — "bundan keyin", "bundan keyingi", "bundan boʻyon", and "bundan
+buyonmatida" (a typo concatenation of "buyon matnda"). Rather than add each
+spelling to a lead-in-specific regex (which would always risk missing a
+6th spelling later), generalized the catalog regex to require no lead-in
+phrase at all: any single short token (<=15 chars, no internal space)
+sitting directly before "deb yuritiladi" inside a one-level parenthetical.
+Measured against the real candidate-row scope (the same `kodeks|\bfk\b`
+filter `build_links.py` uses): 10,348 candidate rows, 781 of them define at
+least one qualifying alias, 722 distinct tokens cataloged. Two exclusions
+were needed and hand-verified before measuring impact: "FK" itself (this
+project's own alias, legitimately unblocked when `allow_fk_alias` is set)
+and any token starting with "kodeks" (the Civil Code's OWN "(... Fuqarolik
+kodeksi deb yuritiladi)" self-naming clause — the first unfiltered run
+flagged 189 occurrences, all of them this one shape, confirmed by hand on a
+sample before adding the exclusion rather than assuming it).
+
+**Measured the real impact against the actual pipeline**, not a synthetic
+re-implementation: for every candidate row/field, ran the exact same
+`cx.extract(text, allow_fk_alias=..., is_the_code=..., doc_type=...)` call
+`build_links.py` makes, and for every citation it produced, checked whether
+the ~20-char immediate predecessor (the same lookback window
+`RE_SHORT_OTHER_CODE` itself checks) ends in a bare occurrence of any
+cataloged alias (allowing the same genitive-suffix set). **Result: 0
+flagged occurrences** — no alias besides the already-fixed MK/SK/OK/GK sits
+directly before an FK-attributed citation anywhere in the corpus today.
+This confirms the 2026-12-06 fix wasn't incidentally narrow (it just
+happened to find exactly the shapes that exist) rather than merely
+unverified beyond its own 4 examples — a meaningfully different, stronger
+claim than re-running the same K-ending check again would have supported.
+
+**Shipped as a permanent `verify_transfer.py` AC7 guard** (53rd check)
+rather than a one-time diagnostic, same precedent as the 2026-12-04
+`by_date_title` and 2026-12-07 `void_qism` dict-key-collision guards: a
+future corpus update could introduce a new short alias in this exact shape,
+and this check would catch it immediately instead of waiting for the next
+hand-read gold batch to stumble onto it. Reused `cx_.extract()` and the
+project's own candidate-row filter rather than a parallel re-implementation.
+`check_regex_clones.py` gains 3 new pairs from the two new regexes
+(`re_alias_def_`↔`RE_NAMING_PAREN` 0.731; the per-alias `pat`↔
+`RE_SHORT_OTHER_CODE`/`RE_STOP_ABBR` 0.733/0.714) — documented inline as
+expected (a deliberate generalization of the same shape for a related
+purpose, not an accidentally-drifting copy), same precedent as the
+already-known 0.689 `RE_STOP_ABBR`↔`RE_SHORT_OTHER_CODE` pair from 12-06.
+Re-ran pyflakes clean, `test_transfer_e2e.py` 14/14, `verify_transfer.py`
+VERIFICATION PASSED (53 checks, one new), and all nine other repeatable
+Cleanup checks with no new finding beyond those 3 expected pairs.
+
+**Also drew a fresh uniform gold batch** (`build_gold_sample.py`, seed
+20261209, 40 windows) per the standing "whenever Extractor rotation comes
+up again" instruction — the signature-stratified novel sampler's own
+widened pool is still exhausted at 0/0, so a uniform draw remains the only
+sampler that can still catch a regression in an already-covered shape. 40
+drawn, 12/40 exact (row_id, field, anchor_start) duplicates of existing
+gold records (dropped, not re-added), 28 genuinely new. Hand-read all 28
+against the raw text before merging, including a full-window re-read (not
+just the 400-char display truncation) on the one multi-citation case (row
+29750, a court-resolution text mixing a dash-range "FK 113 — 128-moddalari"
+with a later non-adjacent "FK 1132-moddasi") to confirm no intervening
+different-act name was missed by the shorter read. **28/28 correct, 0 new
+known_gap** — a fully clean batch. Merged as `gold_id` 910-937 (gold set
+906→934). `score_gold.py`: **934/934 scored, 0 drift**, precision
+3659/3667→3711/3719 (99.8%), recall 3659/3691→3711/3743 (99.1%); the
+remaining mismatches are exactly the pre-existing documented known_gap
+cluster (`gold_id` 87, 194-196, 295, 370, 379, 451, 623, 863) — zero
+unexplained drift.
+
+**Found and fixed a small bookkeeping gap while merging batch 24**: cross-
+checking `max(gold_id)` in `records` (909) against the last entry in
+`_meta.batches` (batch 22, range 845-884) before appending today's own
+showed batch 23 (gold_id 885-909, built 2026-12-06) had been merged into
+`records` that day but its own `_meta.batches` entry was never added — the
+identical drift class the 2026-11-24 entry already found and fixed once
+before (that session's own `_meta.batches` gap), recurring in a different
+instance. Added the missing batch-23 entry (dated, with a note explaining
+it was added after the fact) alongside today's own batch-24 entry.
+
+`measure_extractor_recall.py` baseline re-run first, as always (both before
+touching anything and again at the end): 0 real misses (article/chapter),
+0 attachment misses (qism/band) — unchanged from 2026-12-06's post-fix
+baseline, confirming today's work introduced no regression.
+
+**Net changes**: `gold_citations.json` (+28 records, +1 corrected
+`_meta.batches` entry), `verify_transfer.py` (+1 permanent AC7 check, ~85
+lines). No `citation_extractor.py`/`build_links.py` change and no
+`corpus.duckdb` rebuild — today's work was a generalized proof of an
+existing fix plus a clean regression batch, not a new extractor bug.
+`git status`: only `gold_citations.json` and `verify_transfer.py` changed.
 
 ### 2026-12-08 — Cleanup rotation: re-ran all fourteen checks clean, then closed `check_enum_completeness.py`'s own flagged access-style blind spot with a real AST data-flow trace (not the never-wired-up guess the docstring claimed) — found and fixed a genuine KeyError landmine in `app_hierarchy.py`'s structural-tree page
 
