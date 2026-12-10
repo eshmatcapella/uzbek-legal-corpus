@@ -746,6 +746,70 @@ def main() -> int:
               "agrees with what's stored, for every amendment clause",
               f"{len(drifted)} drifted: {drifted}" if drifted else "")
 
+        # Exhaustive precision audit of article_amendment's two weaker
+        # amending-act resolution tiers, `date+civil-code-title` (43 rows)
+        # and `date+sole-law-cc-mention` (52 rows) — the only two tiers
+        # `build_links.py` uses that never check whether the TARGET article
+        # number actually appears anywhere in the resolved act's own text
+        # (unlike `date+cc-clause-match`, which requires it in the same
+        # block — exhaustively audited 2026-10-08, see DAILY_REVIEW.md).
+        # Found 2026-12-10 (Data currency rotation): of these 95 rows,
+        # re-deriving each resolved act's full text the same way
+        # `build_links.py`'s own `text_by_doc` does (string_agg over every
+        # raw row for the doc_id, ordered by file_row_number) and searching
+        # it with `cx_.RE_CLAUSE`/`cx_._expand` (the real list/range
+        # grammar — a naive single-number regex false-misses a list form
+        # like "65 va 66-moddalar", checked and discarded first), 80/95
+        # (84.2%) are independently corroborated. The other 15 are not
+        # genuine misresolutions — both tiers already carry a strong,
+        # independent signal that the ACT itself is correct (a title
+        # literally naming "Fuqarolik kodeksi", or the sole same-date `law`
+        # mentioning it at all) — they trace to exactly two acts whose own
+        # RAW PARQUET TEXT is itself incomplete, a source-scrape gap one
+        # layer below anything this project's matching code touches: doc
+        # -7367697 (OʻRQ-1025, already documented 2026-09-30 — its scrape
+        # is missing items 1-7 entirely) and doc -1107894 (newly found
+        # today — only ONE "<N>-modda." marker in its whole 30KB scrape, at
+        # the very end, so articles 97/1031/1034 it's cited for never had a
+        # chance to appear). Confirmed by direct substring search against
+        # the raw parquet text for both docs: zero occurrences of any of
+        # the 15 missed article numbers anywhere in either doc's scraped
+        # text, not just outside a modda-clause. Not fixable from inside
+        # this pipeline — there is no more text to find. Guards the
+        # allowlist going forward rather than leaving this a one-time
+        # count: any FUTURE uncorroborated row outside these two known-gap
+        # docs would mean a real new resolution bug, not a known scrape gap.
+        KNOWN_SCRAPE_GAP_DOCS = {-7367697, -1107894}
+        weak_tier_rows = con.execute("""
+            SELECT event_id, host_article_number, target_article_number, amending_doc_id
+            FROM article_amendment
+            WHERE match_method IN ('date+civil-code-title', 'date+sole-law-cc-mention')
+        """).fetchall()
+        weak_tier_docs = list({d for *_, d in weak_tier_rows})
+        weak_tier_text = {
+            d_id: text or "" for d_id, text in con.execute(f"""
+                SELECT doc_id, string_agg(article_text, ' ' ORDER BY file_row_number)
+                FROM {raw} WHERE doc_id = ANY(?)
+                GROUP BY doc_id
+            """, [weak_tier_docs]).fetchall()
+        }
+        uncorroborated = []
+        for event_id, host_art, target_art, amending_doc_id in weak_tier_rows:
+            article = target_art if target_art is not None else host_art
+            text = weak_tier_text.get(amending_doc_id, "")
+            found = False
+            for m in cx_.RE_CLAUSE.finditer(text):
+                if article in cx_._expand(m.group("nums"))[0]:
+                    found = True
+                    break
+            if not found and amending_doc_id not in KNOWN_SCRAPE_GAP_DOCS:
+                uncorroborated.append((event_id, host_art, target_art, amending_doc_id))
+        check(len(uncorroborated) == 0,
+              "every date+civil-code-title/date+sole-law-cc-mention amendment "
+              "resolution is either corroborated by its act's own text or a "
+              "documented raw-scrape-gap doc",
+              f"{len(uncorroborated)} unexplained: {uncorroborated}" if uncorroborated else "")
+
         # RE_SHORT_OTHER_CODE (added 2026-12-06) guards exactly four self-
         # defined 2-letter short code aliases that can precede a modda/bob
         # clause inside an FK/CC anchor window without RE_STOP catching them

@@ -6,7 +6,42 @@ just run a checklist. Multi-day threads are normal and expected; a thread stays
 "active" until it resolves, not until a calendar day ends.
 
 How to use this file each session:
-0. Normalize git state first: `git fetch origin main && git checkout main && git merge --ff-only origin/main`. The container this session runs in is NOT a fresh `git clone` of `origin/main` despite this file's own purpose paragraph above — forensically confirmed 2026-11-20 (see Cleanup, Log) that `.git/logs/HEAD` persists reflog entries across multiple calendar days in the same repository, and the environment's own bootstrap leaves local `refs/heads/main` wherever the previous session's own `git checkout main` last left it (always exactly one session behind, since that checkout happens before that session's own final commit+push). HEAD itself always starts correctly detached at the true tip of `origin/main` — nothing is ever lost — but `git status`/`git log` against the stale local `main` branch will misleadingly look behind until you run the line above. Do this before reading anything else below, so you don't re-diagnose it.
+0. Normalize git state first: `git fetch origin main`, then **before** touching
+   `main` at all, run `git log origin/main..HEAD --oneline` — if that prints
+   anything, HEAD (still detached at this point) is AHEAD of `origin/main`,
+   meaning a PRIOR session committed but its own final `git push` silently
+   did not reach the remote. **Found 2026-12-10**: this is not the
+   documented "local `main` is one session stale" pattern below — it is the
+   opposite direction, and it is NOT safe (the "nothing is ever lost"
+   claim below only holds once this step is actually followed): blindly
+   running `git checkout main && git merge --ff-only origin/main` in this
+   state leaves the stray detached commit referenced by nothing but HEAD
+   itself, one `git checkout`/container-recycle away from garbage
+   collection — it would have silently discarded an entire day's work
+   (2026-12-09's gold batch 24 + 53rd verify_transfer.py guard) had this
+   session not checked first. **Recover it before anything else**: `git
+   checkout main && git merge --ff-only <that HEAD commit> && git push
+   origin main`, confirm `git rev-parse origin/main HEAD` now agree, THEN
+   continue. Only once that's either clean or recovered: `git checkout main
+   && git merge --ff-only origin/main`. The container this session runs in
+   is NOT a fresh `git clone` of `origin/main` despite this file's own
+   purpose paragraph above — forensically confirmed 2026-11-20 (see
+   Cleanup, Log) that `.git/logs/HEAD` persists reflog entries across
+   multiple calendar days in the same repository, and the environment's own
+   bootstrap leaves local `refs/heads/main` wherever the previous session's
+   own `git checkout main` last left it (normally exactly one session
+   behind, since that checkout happens before that session's own final
+   commit+push — the behind-by-one-session direction is still the common
+   case and still harmless; only the ahead direction just above is the new,
+   unsafe one). HEAD itself should always start correctly detached at the
+   true tip of `origin/main` — but verify that with the `log origin/main..HEAD`
+   check above rather than just assuming it, now that it's been seen to not
+   hold once (root cause not yet identified: whether 2026-12-09's own final
+   `git push` actually failed, or ran after that session's context already
+   ended, is unknown — recorded as an open question, see Backlog > Cleanup).
+   `git status`/`git log` against the stale local `main` branch will
+   otherwise misleadingly look behind until you run the lines above. Do
+   this before reading anything else below, so you don't re-diagnose it.
 1. Read "Active threads" below. Continue one if it's mid-flight.
 2. Otherwise pull the next-highest-value item from "Backlog" (rotate across
    the three focus areas rather than draining one), or invent a new angle the
@@ -327,46 +362,68 @@ paragraph here.
   generalize from, the way `RE_SHORT_OTHER_CODE` generalized from one found
   instance to four.
 
-- **Data currency rotation — current state: followed the 2026-12-04 entry's
-  own "Next" pointer literally — scan for any OTHER hand-built
-  `dict[...] = value` keyed on a non-unique-by-construction text column.
-  Checked both named candidates first (`build_okoz.py`'s `MAPPING`/
-  `old_rows`: keyed on `struct_node_id`, a real primary key, not a hit;
-  `app_llc.py`: no hand-built lookup dict from a query at all; `app_
-  hierarchy.py`'s `kids`/`real_by_node`/`okoz_by_node`: `parent_id` grouping
-  by design, or `struct_node_id`-keyed and SQL-`GROUP BY`-enforced — not a
-  hit), then widened to a whole-codebase sweep for the general pattern
-  rather than title-keyed dicts specifically. Found one real instance:
-  `build_links.py`'s `void_qism` (feeds `qism_void_citation`/`v_qism_void_
-  citation`), built from `SELECT event_id, doc_id, locator FROM v_locator_
-  amendment_status WHERE change_type IN ('removed','voided') AND ...` with
-  no `ORDER BY`, keyed on `(doc_id, article, qism_ordinal)` — not `event_id`
-  — so two DISTINCT amendment events landing on the same qism-void key
-  would silently collide, same "last write wins" shape as `by_date_title`
-  below. **Measured corpus-wide**: 22 qualifying locator rows resolve to 9
-  distinct keys today, **0 collisions** — mutation-tested (forcing a second
-  `event_id` onto a real key is correctly caught) to confirm the check
-  isn't vacuous. Shipped as a permanent `verify_transfer.py` AC7 guard
-  (reusing the pre-existing `re_qism_single_` regex, already identical to
-  `build_links.py`'s own `re_qism_locator` — no third copy), not a
-  `build_links.py` change, since there is nothing to fix at zero live
-  collisions. `verify_transfer.py`: VERIFICATION PASSED, 52 checks (one
-  new); `test_transfer_e2e.py` 14/14; all fourteen Cleanup checks unchanged
-  from the 2026-12-05 baseline. No `corpus.duckdb` rebuild — only
-  `verify_transfer.py` changed (+44/-0).
+- **Data currency rotation — current state: picked the "audit an existing
+  signal's own extraction correctness" sub-angle — the same flavor as the
+  2026-10-08 `date+cc-clause-match` audit and the two conflated-key/
+  stale-regex finds (2026-11-16, 2026-11-25), not a fresh pairing of two
+  already-populated columns. Picked a signal nobody had audited yet:
+  `article_amendment.match_method`'s two weaker amending-act resolution
+  tiers, `date+civil-code-title` (43 rows) and `date+sole-law-cc-mention`
+  (52 rows), had never had the same exhaustive
+  precision audit the dominant tier `date+cc-clause-match` (478 rows) got
+  on 2026-10-08 — both weaker tiers only verify that the resolved ACT is
+  right (a title literally naming "Fuqarolik kodeksi", or being the sole
+  same-date `law` mentioning it at all); neither ever checks that the
+  TARGET ARTICLE NUMBER the amendment event names actually appears
+  anywhere in that act's own text. **Measured corpus-wide**: re-derived
+  each resolved act's full text the same way `build_links.py`'s own
+  `text_by_doc` does (string_agg over every raw row for the doc_id,
+  ordered by `file_row_number`), then searched it with
+  `citation_extractor.RE_CLAUSE`/`_expand` — the project's own real list/
+  range grammar, reused rather than a naive single-number regex (tried
+  first and discarded: it false-misses a list form like "65 va
+  66-moddalar", undercounting corroboration 63/95 instead of the true
+  80/95). **80/95 (84.2%) independently corroborated.** Hand-traced all 15
+  non-corroborated rows: every one lands on exactly 2 `amending_doc_id`s —
+  doc -7367697 (OʻRQ-1025, 11 rows) and doc -1107894 (`date+civil-code-
+  title`, 4 rows, newly found today) — and a direct substring search
+  against the raw parquet text for both docs confirms **zero** occurrences
+  of any of the 15 missed article numbers ANYWHERE in either doc's scraped
+  text, not just outside a modda-clause. -7367697's gap was already
+  documented 2026-09-30 (LexUZ's own per-provision scrape skipped that
+  act's first ~17 numbered items); -1107894 is a new instance of the same
+  class — only ONE "<N>-modda." marker survives in its entire 30KB scrape,
+  right at the very end, so articles 97/1031/1034 never had scraped text to
+  be found in. **Zero genuine misresolutions** — both weaker tiers'
+  underlying act-identification logic holds up at 100%; the gap is one
+  layer below this project's own code, in the raw scrape itself, with
+  nothing left to fix from inside the pipeline. Shipped as a permanent
+  `verify_transfer.py` AC7 guard (54th check) — every future weak-tier row
+  must either corroborate against its act's own text or be one of these 2
+  documented doc_ids, so a real new resolution bug can't hide behind this
+  one-time finding. First draft used an f-string-interpolated `doc_id IN
+  (...)` list — caught against this project's own parameterized-query rule
+  before shipping and rewritten as `= ANY(?)`, the same convention
+  `app_hierarchy.py`/`build_links.py` already use for a list parameter; a
+  second pass was needed, not a first-try pass. `verify_transfer.py`:
+  **VERIFICATION PASSED**, 54 checks (one new); `test_transfer_e2e.py`
+  14/14; `check_fstring_interp.py` (61 calls, 0 new finding) and
+  `check_sql_bindings.py` (120 queries, 0 new finding) both re-run clean
+  after the `ANY(?)` rewrite; all other Cleanup checks re-run with no
+  regression from the 2026-12-08 baseline. No `build_links.py` change and
+  no `corpus.duckdb` rebuild — `article_amendment` itself was never wrong,
+  only `verify_transfer.py` changed. Last touched 2026-12-10.** See Log,
+  2026-12-10, for the full trace, including the unrelated git-state
+  near-miss found at this session's own cold start (see Backlog > Cleanup
+  and this file's own revised step 0).
 
-  **Decision**: this angle has now found a real (zero-impact) collision
-  risk twice in two tries against a widening search area (both named
-  app/okoz candidates clean, and the broader whole-codebase sweep found
-  nothing beyond `void_qism`) — the codebase's other hand-built dicts are
-  overwhelmingly keyed on real primary keys (`doc_id`/`norm_id`/`node_id`/
-  `struct_node_id`/`event_id`/`file_row_number`), and the two real findings
-  are exactly the two dicts whose only available correlation key is a
-  derived text value instead. Looks close to exhausted for a casual sweep —
-  an exhaustive AST-level scan (not today's manual grep-and-read) would be
-  the next step if ever picked up again, but it's no longer the obvious
-  highest-yield pick for tomorrow. Last touched 2026-12-07.** See Log,
-  2026-12-07, for the full trace.
+  Prior state (2026-12-07, now superseded by the bullet above — kept as a
+  one-line pointer, full detail in that date's Log entry): swept the whole
+  codebase for hand-built `dict[...] = value` keyed on a non-unique text
+  column (following the 2026-12-04 entry's own pointer); found and guarded
+  one real instance, `build_links.py`'s `void_qism` (0/22 live collisions,
+  mutation-tested). Decided the dict/join-key-safety angle looks close to
+  exhausted for a casual sweep.
 
   Prior state (2026-12-04, now superseded by the bullet above — kept as a
   one-line pointer, full detail in that date's Log entry): found and
@@ -388,22 +445,34 @@ paragraph here.
   extraction sites in `build_links.py`, measured zero live change, shipped a
   permanent `verify_transfer.py` AC7 guard.
 
-  **Next Data currency rotation**: no residual from this thread — today's
-  whole-codebase dict-key-safety sweep came back with exactly one finding
-  (`void_qism`) and nothing else, against every named candidate and a
-  general scan beyond them. The standing cross-signal technique's four
-  flavors by cumulative real-finding count: a fresh value pairing (10
-  findings across ~13 pairings), auditing an existing signal's own
-  extraction/join logic (3: 2026-11-16, 2026-11-25), dict/join-key safety
-  (3 now: 2026-11-16, 2026-12-04's `by_date_title`, today's `void_qism`),
-  and hand-ported-grammar drift (2: 2026-11-28, 2026-12-01). Dict/join-key
-  safety has the best recent hit rate but today's own sweep suggests it's
-  now running out of untried dicts in this codebase (see the "Decision"
-  paragraph above) — worth one more pass with an AST-level scan rather than
-  manual grep-and-read before concluding it's exhausted, but a fresh value
-  pairing (still the single highest-cumulative-yield flavor, and the
-  longest since last tried) is the better default pick for whenever Data
-  currency comes up again next.
+  **Next Data currency rotation**: no residual from this thread — the two
+  weak amending-act tiers are now fully audited (80/95 corroborated, 15/95
+  a fully-explained, unfixable raw-scrape gap) and guarded. Cross-signal
+  technique tally, updated: fresh value pairing still the cumulative-yield
+  leader at 10 findings across ~13 pairings (untouched today — see Backlog
+  for the full list, last added to 2026-11-19); auditing an existing
+  signal's own extraction/join logic now 3 (2026-10-08's `date+cc-clause-
+  match` precedent, 2026-11-25's stale-regex find, today's); dict/join-key
+  safety 3 (2026-11-16, 2026-12-04, 2026-12-07 — still likely
+  near-exhausted per that entry's own "Decision," an AST-level scan still
+  untried if ever picked up); hand-ported-grammar drift 2 (2026-11-28,
+  2026-12-01). Two
+  concrete leads for next time, neither chased today: (1) the same
+  precision-audit treatment given to `article_amendment`'s weak tiers
+  today and to `date+cc-clause-match` on 2026-10-08 has never been applied
+  to `repeal_clause`'s own weakest tiers — the five `date+fuzzy:0.87-0.98`
+  rows (scores below 1.00, the only tier with graded confidence in this
+  project at all) — worth checking whether a sub-1.00 fuzzy score actually
+  predicts a wrong resolution or is just noise, the same question this
+  session asked of the two untested `article_amendment` tiers; (2) a
+  fresh value pairing not yet tried: `llc_implementing_act.n_hits` (how
+  many `cites_cc_foundation` edges justify an act's inclusion) against
+  `v_act_currency.derived_status` for the SAME act, to see whether any
+  `superseded` act's only surviving justification is a `normative` edge
+  that itself predates the supersession (a finer-grained version of the
+  2026-11-19 `amending_doc_id`×`derived_status` pairing, this time on the
+  LLC slice's own inclusion logic rather than the Civil Code's amendment
+  chain) — not yet measured either way.
 
 - **Cleanup rotation — current state: re-ran all fourteen repeatable checks as
   baseline (zero new findings, zero regressions — the same 5 documented
@@ -1510,7 +1579,21 @@ paragraph here.
   second extraction/join-audit-shaped find (the first being 2026-11-16's
   conflated-norm_id key) — worth reaching for specifically the next time a
   fresh value pairing comes back clean, rather than concluding the
-  technique itself is exhausted.
+  technique itself is exhausted. **2026-12-10: thirteenth application of
+  this sub-angle, applied this time to `article_amendment.match_method`'s
+  two tiers that had never been audited** (`date+cc-clause-match`, 478
+  rows, got this treatment 2026-10-08; its two weaker fallback siblings
+  never had). Measured: 80/95 (84.2%) independently corroborated by the
+  resolved act's own text via `citation_extractor.RE_CLAUSE`/`_expand`; the
+  other 15 all trace to exactly 2 acts (-7367697, -1107894) whose raw
+  parquet scrape is itself incomplete — a source-layer gap, not a matching
+  bug, confirmed by direct substring search finding zero occurrences of
+  any missed article number anywhere in either doc's text. Zero genuine
+  misresolutions; shipped as a permanent `verify_transfer.py` guard
+  (allowlisting exactly those 2 doc_ids) so a future regression elsewhere
+  can't hide behind this result. See Active threads and Log, 2026-12-10,
+  for the full trace, including `repeal_clause`'s own untested
+  `date+fuzzy:<1.00` tier as the next candidate for this same treatment.
 - ~~**Does `v_article_currency.has_removed_or_voided_part` (drives the ⚠️
   "part of this article has been removed/voided" badge in both apps'
   Legislative history caption) under-warn for a fully `restated`
@@ -1824,6 +1907,26 @@ paragraph here.
   just worth a second look if a future session wants to push further.
 
 ### Cleanup
+- **Open question: why did 2026-12-09's final `git push` not reach `origin/main`?**
+  Found 2026-12-10 at cold start (see this file's own step 0, just revised, and
+  Log): the prior session's last commit (gold batch 24 + the 53rd
+  `verify_transfer.py` guard) existed only on a detached HEAD, one commit
+  AHEAD of `origin/main` — the opposite of the normal "local `main` is one
+  session stale" pattern this file has documented since 2026-11-20. Recovered
+  by fast-forwarding `main` to it and pushing (confirmed `origin/main`/HEAD
+  agree afterward); no work was actually lost. Root cause NOT investigated —
+  could be a transient push failure the prior session's own closing steps
+  didn't verify (this file's step 5 says "commit" but never says "confirm the
+  push landed"), a container boundary cutting the session off mid-push, or
+  something else. Worth a look if it recurs: (1) does the prior day's own Log
+  entry mention any push error or truncated closing sequence? (2) should step
+  5 end with an explicit `git rev-parse origin/main HEAD` equality check
+  before the session considers itself done, so a failed push is caught by the
+  session that caused it rather than forensically recovered by the next one?
+  Single occurrence so far — not fixed given that scope, same one-occurrence
+  precedent as several Extractor/Data-currency known_gap items, but flagged
+  here rather than only in step 0's margin note since a second occurrence
+  would mean this needs a real fix, not just detection.
 - ~~**`build_okoz.py`'s `CREATE OR REPLACE TABLE okoz_assignment` always
   inserts `validated_by`/`validated_at` as a hardcoded `NULL`, with no
   join-back to whatever the table held before the replace.**~~ **Fixed
@@ -2174,6 +2277,138 @@ paragraph here.
 ---
 
 ## Log
+
+### 2026-12-10 — Data currency rotation: exhaustive precision audit of `article_amendment`'s two never-before-tested weaker amending-act resolution tiers (84.2% independently corroborated; the rest trace to 2 acts with a raw-scrape gap, not a matching bug), shipped as a permanent guard — plus a cold-start git near-miss that could have silently discarded 2026-12-09's entire day of work
+
+**Session start — git near-miss, not the documented pattern**: `git branch
+-a`/`git rev-parse` showed `HEAD` detached at `7dee98e` (2026-12-09's own
+final commit — the self-naming-alias guard + gold batch 24), but
+`origin/main` and local `main` were BOTH still at `7c87a99` (2026-12-08's
+commit) — i.e. HEAD was one commit AHEAD of `origin/main`, not the
+documented "local `main` is one session stale, HEAD is at the true tip"
+pattern this file's own step 0 has described since 2026-11-20. Checked
+before touching anything (`git log origin/main..HEAD`, `git rev-parse
+origin/main HEAD`) rather than assuming the usual pattern and running step
+0's literal command — which would have been `git checkout main && git
+merge --ff-only origin/main`, a no-op against an already-synced local
+`main` that leaves the detached `7dee98e` referenced by nothing, one
+checkout or container recycle from garbage collection. **2026-12-09's
+entire session (the self-naming-alias generalization, the 53rd
+`verify_transfer.py` guard, gold batch 24, the `_meta.batches` bookkeeping
+fix — 1206 lines across 3 files) would have been silently lost from
+`origin/main` had this not been caught first.** Recovered: `git checkout
+main && git merge --ff-only 7dee98e && git push origin main`; confirmed
+`origin/main`/`HEAD` agree afterward (`7dee98e` both). Root cause not
+chased today (why did 2026-12-09's own closing push not land, or land but
+not get recorded locally as the new `main`?) — logged as an open question
+in Backlog > Cleanup and in this file's own revised step 0, which now
+explicitly checks for and recovers this direction rather than only
+guarding against the documented behind-direction one. No corpus data was
+at risk — this is purely about this repository's own git history.
+
+**Rotation pick**: Data currency was the longest-idle area (last touched
+2026-12-07, vs. Cleanup 2026-12-08 and Extractor 2026-12-09). Reread the
+2026-12-07 entry's own "Next" pointer (Active threads): dict/join-key
+safety "looks close to exhausted for a casual sweep," fresh value pairing
+is the standing highest-cumulative-yield flavor, and the "auditing an
+existing signal's own extraction correctness" sub-angle (2026-11-16,
+2026-11-25) was flagged as "worth reaching for specifically the next time
+a fresh value pairing comes back clean." Chose the third: the project's
+own 2026-10-08 entry did an exhaustive independent precision audit of
+`article_amendment.match_method`'s dominant tier, `date+cc-clause-match`
+(478/612 rows) — requiring the resolved act's own text to name the target
+article in the SAME block as a Civil Code mention — but its two weaker
+fallback tiers, `date+civil-code-title` (43 rows, trusts a same-date title
+match alone) and `date+sole-law-cc-mention` (52 rows, trusts being the
+sole same-date `law`-type act mentioning the Civil Code at all), have
+NEVER had any article-level corroboration check at all, in the 2+ months
+since they shipped (2026-09-24/2026-09-30). Both feed `v_article_currency`
+and `v_en_amendment_staleness` directly, so a silent wrong-act resolution
+there is a real currency-facing risk, not an abstract one.
+
+**Measured, first pass (discarded)**: wrote a standalone script
+(scratchpad) reconstructing each resolved `amending_doc_id`'s full text
+the way `build_links.py`'s own `text_by_doc` does (string_agg over every
+raw row for the doc_id, ordered by `file_row_number` — confirmed the
+parquet needed `git lfs pull` first; verified sha256 `e7a30c53...`,
+163,356,047 bytes, matching every prior session's recorded value before
+trusting it), then searched for the target article number with a naive
+`\b{article}\s*-\s*modda` regex. Found only 63/95 (66.3%) corroborated —
+undercounting badly, because a list-form clause like "65 va
+66-moddalar chiqarib tashlansin" only has the SUFFIX attached to the last
+number, so a bare single-number regex can't see "65" at all. Caught this
+before trusting the result and rewrote to reuse
+`citation_extractor.RE_CLAUSE`/`_expand` directly (the project's own real
+list/range grammar, same convention `verify_transfer.py`'s own
+`target_articles()`-drift guard already follows) instead of a second,
+narrower hand-rolled regex — exactly the hand-port-drift risk this
+project's own `check_regex_clones.py` exists to catch, avoided by not
+writing a second copy in the first place.
+
+**Measured, corrected**: 80/95 (84.2%) corroborated. All 15
+non-corroborated rows land on exactly 2 `amending_doc_id`s:
+- **doc -7367697** (OʻRQ-1025, 2025-02-07), 11 rows, all
+  `date+sole-law-cc-mention`. Already characterized 2026-09-30 (see
+  Backlog): LexUZ's own per-provision scrape skipped this act's first ~17
+  numbered items entirely. Confirmed directly: the doc's full scraped text
+  is 47,248 chars, its first `"<N>-modda."` marker is item **8** (at char
+  6228 — items 1-7 are simply absent), and its last marker (45) sits only
+  90 chars from the end of the text (also truncated). The 11 missed
+  articles (46, 55, 63, 70, 71, 72, 175, 176, 178, 179, 181) have **zero**
+  occurrences anywhere in this doc's scraped text at all — not just
+  outside a modda-clause — confirmed by a direct substring search.
+- **doc -1107894** ("...Fuqarolik kodeksiga oʻzgartish va qoʻshimchalar
+  kiritish haqida", 2007-01-16), 4 rows, all `date+civil-code-title`. A
+  NEW instance of the same scrape-completeness class, not previously
+  documented for this doc. Its full scraped text is only 30,092 chars and
+  contains exactly **one** `"<N>-modda."` marker ("2-modda.") at char
+  30018 — 74 chars from the very end. The 4 missed articles (97, 1031,
+  1034) likewise have zero occurrences anywhere in the text.
+
+Both acts are correctly identified regardless — `date+civil-code-title`'s
+own title match ("...FUQAROLIK KODEKSIGA OʻZGARTISh VA QOʻShIMChALAR
+KIRITISh HAQIDA") and `date+sole-law-cc-mention`'s "only `law`-type act
+mentioning the Code on this date" filter are both strong, independent
+signals that don't depend on the missing text at all — only the
+FINER, per-article corroboration this audit asked for is unavailable, for
+a document-availability reason, not a resolution-logic one. **Zero
+genuine misresolutions found** in either weaker tier.
+
+**Shipped**: a permanent `verify_transfer.py` AC7 guard (54th check,
+right after the existing `target_articles()`-drift guard, same section):
+re-derives each weak-tier row's corroboration exactly as measured above
+and fails if any row outside `{-7367697, -1107894}` ever comes back
+uncorroborated — so a future `build_links.py` change that silently breaks
+either tier's act-identification logic gets caught here, instead of this
+one-time finding being the only record. First draft of the guard
+interpolated the two doc_ids into an f-string `WHERE doc_id IN (...)`
+clause — caught against this project's own hard rule (no string-
+interpolated SQL with a non-hardcoded value) before shipping, rewritten as
+`WHERE doc_id = ANY(?)` with a list parameter, the same convention
+`app_hierarchy.py`/`build_links.py` already use. Re-ran
+`check_fstring_interp.py` (61 f-string calls, 0 new finding) and
+`check_sql_bindings.py` (120 queries, 0 new finding) after the rewrite to
+confirm it's clean, not just assumed. `verify_transfer.py`: **VERIFICATION
+PASSED**, 54 checks (one new, up from 53); `test_transfer_e2e.py` 14/14.
+Re-ran all other repeatable Cleanup checks as a regression baseline
+(`check_code_clones.py`, `check_constant_literals.py`,
+`check_dead_columns.py`, `check_dead_views.py`,
+`check_enum_completeness.py`, `check_param_arity.py`,
+`check_regex_clones.py`) — identical findings to the 2026-12-08 baseline,
+zero regressions. No `build_links.py` change and no `corpus.duckdb`
+rebuild — `article_amendment` itself was never wrong; only
+`verify_transfer.py` changed.
+
+**Decision**: don't chase the raw-scrape gap itself — there is no more
+text in the corpus to find for these 2 acts, and forcing a resolution
+without article-level evidence would be weaker, not stronger, than what
+the two tiers already do. Recorded both doc_ids as a permanent, named
+allowlist rather than a silent pass, so the guard stays meaningful if a
+3rd act ever needs the same treatment. Next candidate for the same
+treatment, not chased today: `repeal_clause.match_method`'s own
+`date+fuzzy:<1.00` rows (5 corpus-wide) — the only graded-confidence tier
+in this project — worth checking whether a sub-1.00 score actually
+predicts a wrong resolution.
 
 ### 2026-12-09 — Extractor rotation: generalized the 2026-12-06 RE_SHORT_OTHER_CODE finding from "4 confirmed K-ending short codes" to "every self-naming alias in the corpus, any lead-in spelling" (0 found, shipped as a permanent guard), then drew a fully clean uniform gold batch (28/28 correct) and fixed a small `_meta.batches` bookkeeping gap found along the way
 
