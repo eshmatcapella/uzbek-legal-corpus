@@ -81,11 +81,61 @@ thread closes, fold its outcome into Backlog (if a residual remains) or
 just let the Log entry be the permanent record — don't also keep growing a
 paragraph here.
 
-- **Extractor rotation — current state: followed the 2026-12-06 entry's own
-  fresh-angle pointer ("worth checking whether any OTHER kind of per-document
-  self-defined alias ... hides a similar gap for a different RE_STOP
-  alternative, not just RE_STOP_ABBR's short-code blind spot") to its logical
-  conclusion. Generalized past the "bundan buyon matnda" lead-in the 12-06
+- **Extractor rotation — current state: picked up the 2026-12-09 entry's own
+  "Next" pointer — `gold_id` 87's 4 "plausible candidates... UNVERIFIED" rows
+  (6888, 11799, 27079, 41274), left for "a dedicated hand check in a future
+  Extractor rotation rather than guessing" since 2026-12-03. **Found partway
+  through: this exact hand check already happened 2026-12-06** (Extractor
+  rotation, 2 days after the note was written — see Backlog, "A quoted
+  inserted sentence's own first word..."), re-measuring the true count at 6
+  anchor windows (not 9) and hand-reading all 5 non-87 windows, 0/5 repeat
+  the shape. That session correctly updated this file's own prose but never
+  touched `gold_id` 87's own `notes` field in `gold_citations.json`, which
+  sat reading "UNVERIFIED" for 5 more days — the same stale-bookkeeping
+  class as the 2026-11-15 "paragrifi" fix, just on a data file instead of a
+  markdown paragraph, and the reason this rotation picked the same "closed"
+  item back up as if it were still open. Rather than trust the drifted note
+  OR just redo the same hand-read, independently reconfirmed the finding
+  with a stronger, `extract()`-output-level method: a real corpus-wide
+  before/after diff of `extract()`'s own output, blanking the trigger text
+  itself (same length-preserving space-fill `_blank_naming_parens`/
+  `RE_LEADING_PUB_PAREN` already use) rather than hand-tracing or
+  reimplementing the scan loop (the same hand-port-drift risk
+  `check_regex_clones.py` exists to catch, just for a loop instead of a
+  regex). **Of 38 (row, field) pairs corpus-wide containing the literal
+  quote-opened capitalized-"Qonun" shape at all, blanking it changes
+  `extract()`'s output for exactly ONE: row 38279 — the already-documented
+  `gold_id` 87 itself (386 stays, 497/504/565 recovered)** — exactly matching
+  2026-12-06's own hand-read conclusion, now on a second, independent, more
+  rigorous method. True corpus-wide scope for this known_gap is confirmed at
+  exactly 1 row / 3 citations (497, 504, 565). **Decision: not fixed** —
+  confirmed single-occurrence scope, same precedent as `gold_id` 370/863 —
+  but shipped what 2026-12-06 did not: a permanent `verify_transfer.py` AC7
+  guard (55th check), so a FUTURE corpus update introducing a second real
+  instance can't go unnoticed the way this record's own `notes` field just
+  did for 5 days. Fixed `gold_id` 87's `notes` drift in place (append-only,
+  same convention as `gold_id` 295's "Corrected" prefix). `score_gold.py`:
+  **934/934 scored, 0 drift**, precision 3711/3719 (99.8%), recall 3711/3743
+  (99.1%) — unchanged, as expected for a pure measurement/guard/bookkeeping
+  fix, no extraction change. `verify_transfer.py`: **VERIFICATION PASSED**,
+  55 checks (one new); `test_transfer_e2e.py` 14/14; all nine Cleanup
+  static-analysis checks re-run clean (`check_fstring_interp.py` 61→62
+  calls, `0 new finding` — the new guard's own candidate-row query reuses
+  the identical `{raw}`-only f-string shape the alias-flags guard just above
+  it already uses, a verified-constant interpolation, not a new risk). No
+  `build_links.py` change, no `corpus.duckdb` rebuild — only
+  `verify_transfer.py` and `gold_citations.json`'s own note changed. Fresh
+  container this session (git-lfs pointer stubs + no pip packages installed)
+  — cold start followed this file's own documented procedure (`git lfs pull`
+  then `pip install -r requirements.txt`) with no surprises. Last touched
+  2026-12-11.** See Log, 2026-12-11, for the full trace.
+
+  Prior state (2026-12-09, now superseded by the bullet above — kept as a
+  one-line pointer, full detail in that date's Log entry): followed the
+  2026-12-06 entry's own fresh-angle pointer ("worth checking whether any
+  OTHER kind of per-document self-defined alias ... hides a similar gap for
+  a different RE_STOP alternative, not just RE_STOP_ABBR's short-code blind
+  spot") to its logical conclusion. Generalized past the "bundan buyon matnda" lead-in the 12-06
   catalog assumed (measured 4 more real lead-in spellings: "bundan keyin(gi)",
   "bundan boʻyon", "bundan buyonmatida" — a typo concatenation) and past
   K-ending tokens specifically: catalogued EVERY self-naming "(<TOKEN> deb
@@ -340,27 +390,29 @@ paragraph here.
   99.18%→99.2%.
 
   **Next Extractor rotation**: the 2026-12-06 fresh angle (self-defined
-  alias blind spots beyond MK/SK/OK/GK) is now closed for good — generalized
-  to every alias in the corpus and shipped as a permanent guard 2026-12-09
-  (see the current-state bullet above), not just re-checked. Run
-  `measure_extractor_recall.py` first as always. 3 known_gap items remain
-  open at their own documented single-occurrence scope: `gold_id` 370
-  ("moddsi" typo), `gold_id` 87 (quoted-"Qonun" false-stop), `gold_id` 863
-  (the `hamda`-second-qism gap) — none crosses the project's own
-  fix-vs-defer threshold yet. The uniform gold sampler can be redrawn with a
-  fresh `--seed` again (934 records now, up from 906; two clean batches in a
+  alias blind spots beyond MK/SK/OK/GK) is closed for good (2026-12-09), and
+  `gold_id` 87's own open verification question is now doubly closed and
+  guarded (2026-12-11, see the current-state bullet above — its own `notes`
+  field drift is exactly the kind of thing worth spot-checking against this
+  file's own prose before trusting either one alone next time a "remaining
+  open item" list is compiled). Run `measure_extractor_recall.py` first as
+  always. 2 known_gap items remain open at their own documented
+  single-occurrence scope: `gold_id` 370 ("moddsi" typo), `gold_id` 863 (the
+  `hamda`-second-qism gap) — neither crosses the project's own fix-vs-defer
+  threshold yet. The uniform gold sampler can be redrawn with a fresh
+  `--seed` again (934 records now, up from 906; several clean batches in a
   row — 2026-11-27 excepted — suggests common shapes are well-covered, but a
   uniform draw is cheap insurance against a regression in them); the novel
   sampler is still genuinely empty (0/0) and won't move without a real
-  corpus update. A fresh angle not yet tried: every `RE_STOP`-shaped
-  different-act-naming check so far has been found by hand-reading a gold
-  batch or by generalizing a found bug (short codes, now self-naming
-  aliases generally) — nothing has yet done the INVERSE sweep, cataloguing
-  every distinct word/phrase that actually precedes a dropped (not
-  misattributed) citation across every known_gap and already-fixed bug on
-  this list, to see whether they share a common shape `RE_STOP` itself could
-  generalize from, the way `RE_SHORT_OTHER_CODE` generalized from one found
-  instance to four.
+  corpus update. A fresh angle not yet tried, still open: every
+  `RE_STOP`-shaped different-act-naming check so far has been found by
+  hand-reading a gold batch or by generalizing a found bug (short codes,
+  then self-naming aliases generally) — nothing has yet done the INVERSE
+  sweep, cataloguing every distinct word/phrase that actually precedes a
+  dropped (not misattributed) citation across every known_gap and
+  already-fixed bug on this list, to see whether they share a common shape
+  `RE_STOP` itself could generalize from, the way `RE_SHORT_OTHER_CODE`
+  generalized from one found instance to four.
 
 - **Data currency rotation — current state: picked the "audit an existing
   signal's own extraction correctness" sub-angle — the same flavor as the
@@ -860,6 +912,22 @@ paragraph here.
   genuine named-act capital, not just case-sensitivity alone. `gold_id` 87
   corrected in place (verdict `correct` →
   `known_gap`, `expected` now the true 4-article list). See Log, 2026-12-03.
+  **Bookkeeping fix, 2026-12-11**: this bullet's own 2026-12-06 closure above
+  was never mirrored into `gold_id` 87's own `notes` field in
+  `gold_citations.json` — the data file sat reading the pre-2026-12-06
+  "UNVERIFIED" text for 5 days, the same stale-prose-vs-data-file drift
+  class as the 2026-11-15 "paragrifi" fix two bullets below. Found while an
+  Extractor rotation picked this item back up as if still open (its own
+  `notes` field was the only place that still said so). Independently
+  reconfirmed the 2026-12-06 hand-read with a stronger method — a real
+  corpus-wide before/after diff of `extract()`'s own output with the
+  trigger blanked, not hand-tracing the break logic a second time: of 38
+  (row, field) pairs containing the trigger shape at all, blanking it
+  changes `extract()`'s output for exactly the one already-documented row —
+  exact same conclusion, independently verified. Fixed the `notes` drift and
+  shipped a permanent `verify_transfer.py` AC7 guard (55th check), which
+  neither 2026-12-03 nor 2026-12-06 had added, so a future regression can't
+  sit unnoticed in the data file the way this one did. See Log, 2026-12-11.
 - ~~**LexUZ misspells "paragrafi" as "paragrifi" in one row — chapter+section
   grain silently lost.**~~ **FIXED 2026-11-02** (`gold_id` 52 corrected to
   `correct` in place that day, via gold batch 17 independently re-finding
@@ -2277,6 +2345,127 @@ paragraph here.
 ---
 
 ## Log
+
+### 2026-12-11 — Extractor rotation: picked up `gold_id` 87's "4 unverified candidates" follow-up and found it had actually already been closed 2026-12-06 — just never mirrored into the gold record's own `notes` field, a stale-bookkeeping drift on a data file rather than this file's prose; independently reconfirmed the closure with a stronger, extract()-output-diff method and shipped the permanent guard neither prior session had added
+
+**Session start**: fresh container, as every session hits — `git lfs pull`
+(`corpus.duckdb`/the parquet were still git-lfs pointer stubs) then
+`python3 -m pip install -r requirements.txt` (duckdb/streamlit + the three
+Cleanup static-analysis tools), per this file's own documented cold-start
+procedure. `git status` clean, HEAD matched `origin/main` at `556a196`
+(2026-12-10's own closing commit) — no git near-miss this time, unlike
+yesterday's. Rotation order (Data currency 12-10, Extractor 12-09, Cleanup
+12-08) put Extractor next. `verify_transfer.py` baseline: VERIFICATION
+PASSED, 54 checks, matching yesterday's closing state.
+
+**Picked up the 2026-12-09 entry's own "Next Extractor rotation" pointer**:
+`gold_id` 87's 4 "plausible candidates... UNVERIFIED" rows (6888, 11799,
+27079, 41274), left for "a dedicated hand check in a future Extractor
+rotation rather than guessing" since 2026-12-03. Before hand-reading
+anything, re-read `gold_id` 87's own `notes` field in `gold_citations.json`
+to see exactly what was still open — it still read the original 2026-12-03
+text verbatim, ending "...worth a dedicated hand check in a future
+Extractor rotation rather than guessing," with no later addendum.
+
+**Then found, while cross-checking this file's own Backlog before starting
+the hand-check**: this exact follow-up was already done, 2 days after the
+note was written — the 2026-12-06 Extractor-rotation entry's own "Part 1"
+(see that date's entry below) re-measured the true corpus-wide count at 6
+anchor windows (not the original note's 9 — row 14151 is a 6th window the
+"9" implied but the "4 unverified" list never named) and hand-read all 5
+non-`gold_id`-87 windows against the raw text: **0/5 repeat the shape**.
+That session updated this file's own Backlog prose in place (the "A quoted
+inserted sentence's own first word..." bullet now has the full 2026-12-06
+trace) but never touched `gold_id` 87's own `notes` field in the data file
+itself — which is why today's rotation picked this up as if it were still
+an open question: the Backlog said closed, the data file said UNVERIFIED,
+and nobody had compared the two since. Same drift class as the 2026-11-15
+"paragrifi" bookkeeping fix (a fix landing in the code without its own
+backlog bullet being struck through) — just the two sides swapped: here the
+*prose* was right and the *data file* was stale.
+
+**Decided not to just trust the drifted note or redo the identical
+hand-read**: re-verified 2026-12-06's conclusion independently, with a
+stronger method than either prior pass used. Rather than hand-tracing
+`extract()`'s internal anchor/window/break logic a third time (first the
+informal 2026-12-03 heuristic, then 2026-12-06's own careful hand-read —
+and hand-tracing a scan loop a third time is the same hand-port-drift risk
+`check_regex_clones.py` exists to catch, just for a loop instead of a
+regex), wrote a script that calls the REAL `cx.extract()` and diffs its own
+output before/after blanking every quote-opened capitalized "Qonun" in the
+source text (same length-preserving space-fill `_blank_naming_parens`/
+`RE_LEADING_PUB_PAREN` already use elsewhere in the module) — the same
+corpus-wide before/after diff discipline every fix on this list is measured
+with, just applied to a verification question instead of a candidate fix.
+Ran it against the real candidate-row filter (regex `kodeks|\bfk\b`,
+10,348 rows) and all three source fields, same as `build_links.py`.
+
+**Result**: of 38 (row, field) pairs corpus-wide that contain the literal
+quote-opened-capitalized-"Qonun" shape at all, blanking it changes
+`extract()`'s own output for exactly ONE: row 38279, article_text field —
+`('article','386',...,'single','toʻrtinchi qism')` stays, and
+`('article','497',...)`/`('article','504',...)`/`('article','565',...)` all
+appear where they were previously missing. This is byte-for-byte
+`gold_id` 87's own already-documented finding, not a new discovery — but it
+is now independently confirmed by a method that doesn't depend on reading
+the window text correctly by eye. All 4 "unverified candidates" are
+confirmed non-issues by the same diff: blanking the trigger changes nothing
+for 6888, 11799, 27079, or 41274, because in every one `extract()`'s own
+scan already breaks on an earlier, unrelated, legitimate `RE_STOP` trigger
+— an axborotnoma publication record or a genuine different act's own
+"Qonun"/"Qonunining" — well before the scan ever reaches the quoted-"Qonun"
+occurrence sitting deep in the same window (hand-traced each one's exact
+break point through `extract()`'s real anchor/window/leading-pub-paren
+logic to confirm WHY, not just that the diff came back empty). The
+2026-12-03 heuristic ("a modda-shaped match sits somewhere after the
+trigger") was always a necessary-but-not-sufficient signal: a later modda
+match existing doesn't mean the scan ever reaches it uninterrupted, and in
+all 4 cases here it doesn't.
+
+**Decision: not fixed** — confirmed single-occurrence scope (1 row, 3
+citations: 497/504/565), same precedent as `gold_id` 370 ("moddsi" typo)
+and `gold_id` 863 (the `hamda`-second-qism gap). **Shipped what neither
+2026-12-03 nor 2026-12-06 did**: a permanent `verify_transfer.py` AC7 guard
+(55th check) that re-runs this exact before/after diff corpus-wide and
+fails if any (row, field) pair beyond the documented `(38279,
+'article_text')` ever changes — so a future corpus update introducing a
+second real instance of this shape can't sit unnoticed in a stale `notes`
+field for days the way this one just did. Also fixed `gold_id` 87's own
+`notes` drift in place (append-only, same convention as `gold_id` 295's
+"Corrected" prefix) and added the 2026-12-11 addendum to the Backlog's own
+"A quoted inserted sentence's own first word..." bullet, so both the data
+file and the prose now agree.
+
+**Verification**: `score_gold.py`: 934/934 scored, 0 drift, precision
+3711/3719 (99.8%), recall 3711/3743 (99.1%) — byte-identical to the
+2026-12-09 baseline, as expected for a pure measurement/guard/bookkeeping
+change with no extraction logic touched. `verify_transfer.py`:
+**VERIFICATION PASSED**, 55 checks (one new, zero regressions).
+`test_transfer_e2e.py`: 14/14. All nine Cleanup static-analysis checks
+re-run clean against the 2026-12-10 baseline: `check_fstring_interp.py`
+61→62 calls (the new guard's own candidate-row query reuses the identical
+`{raw}`-only f-string shape the pre-existing alias-flags guard just above
+it already uses — a verified-constant interpolation under this project's
+own parameterized-query rule, confirmed by the check itself reporting 0 new
+finding, not a second independent risk); `check_sql_bindings.py` still 120
+(same literal query text, not a new entry); every other check — including
+`check_code_clones.py`, `check_regex_clones.py`, `check_enum_completeness.py`
+— byte-identical to yesterday. No `build_links.py` change, no
+`corpus.duckdb` rebuild — `link_edge` was never touched, this was a
+verification-and-guard addition only. `git status`: `verify_transfer.py`
+and `gold_citations.json` (one record's `notes` field) changed;
+`corpus.duckdb`/`articles/train-00000-of-00001.parquet` untouched.
+
+**Next Extractor rotation**: the INVERSE-sweep angle flagged 2026-12-09
+(cataloguing every distinct word/phrase that precedes a dropped, not
+misattributed, citation across every known_gap and already-fixed bug on
+this list, looking for a shape `RE_STOP` could generalize from) is still
+untried and still the most promising fresh angle open on this rotation.
+Also worth a standing habit, not just a one-off: when picking up a
+"Next rotation" pointer that names a specific gold_id or known_gap, check
+BOTH this file's own Backlog prose AND the record's own `notes` field in
+`gold_citations.json` before assuming either one is current — today's own
+near-miss is proof the two can disagree.
 
 ### 2026-12-10 — Data currency rotation: exhaustive precision audit of `article_amendment`'s two never-before-tested weaker amending-act resolution tiers (84.2% independently corroborated; the rest trace to 2 acts with a raw-scrape gap, not a matching bug), shipped as a permanent guard — plus a cold-start git near-miss that could have silently discarded 2026-12-09's entire day of work
 

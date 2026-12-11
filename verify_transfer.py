@@ -895,6 +895,94 @@ def main() -> int:
               "a citation attributed to the Civil Code",
               f"{len(alias_flags)} flagged: {alias_flags}" if alias_flags else "")
 
+        # `gold_id` 87 (Extractor rotation, 2026-12-03) found a false-stop:
+        # RE_STOP's case-sensitive bare-"Qonun" heuristic (shipped 2026-09-05)
+        # assumes a capitalized "Qonun" always names a specific act, but a
+        # quote-opened sentence's own first word is capitalized purely by
+        # sentence-initial position — row 38279's omnibus amending law quotes
+        # the generic phrase "Qonun hujjatlarida belgilangan tartibda ..." four
+        # times, once per enumerated list item, and the second copy's own
+        # "Qonun" wrongly stops the scan, dropping the 2nd-4th items (articles
+        # 497/504/565) once the 1st (386) is found. That note measured "9
+        # anchor windows contain a capitalized 'Qonun' directly after an
+        # opening quote mark" and flagged 4 more rows (6888, 11799, 27079,
+        # 41274) as "plausible candidates... UNVERIFIED" on a necessary-but-
+        # not-sufficient heuristic alone (a modda-shaped match sitting
+        # somewhere after the trigger in the same window) — left for "a
+        # dedicated hand check in a future Extractor rotation" rather than
+        # guessed at. That hand check actually happened 2 days later
+        # (2026-12-06, Extractor rotation — see DAILY_REVIEW.md Backlog,
+        # "A quoted inserted sentence's own first word..."): re-measured the
+        # true count at 6 anchor windows (not 9), hand-read all 5 non-87
+        # windows against the raw text, 0/5 repeat the shape. That session
+        # updated this file's own prose but never touched `gold_id` 87's own
+        # `notes` field in gold_citations.json, which sat un-updated reading
+        # "UNVERIFIED" for 5 more days — the same stale-bookkeeping class as
+        # the 2026-11-15 "paragrifi" fix, just on a data file instead of a
+        # markdown paragraph. Found and fixed today (2026-12-11), alongside
+        # independently reconfirming the 2026-12-06 finding with a stronger,
+        # extract()-output-level method rather than trusting the drifted
+        # note or re-doing the same hand-read: rather than hand-tracing
+        # `extract()`'s internal break logic a second time (the same hand-
+        # port-drift risk `check_regex_clones.py` exists to catch, just for a
+        # loop instead of a regex), measured it the same way every fix on
+        # this list is measured — a real corpus-wide before/after diff of
+        # `extract()`'s own output, blanking the trigger text itself (same
+        # length-preserving space-fill `_blank_naming_parens`/
+        # `RE_LEADING_PUB_PAREN` already use) rather than reimplementing the
+        # scan loop. Of 38 (row, field) pairs corpus-wide containing a
+        # quote-opened capitalized "Qonun" at all, blanking it changes
+        # `extract()`'s output for exactly ONE: row 38279 (386 stays, 497/504/
+        # 565 recovered) — the already-documented `gold_id` 87, exactly
+        # matching 2026-12-06's own hand-read conclusion. All 4 "unverified
+        # candidates" are confirmed non-issues: in every one, the real scan
+        # already breaks on an earlier, unrelated, LEGITIMATE RE_STOP trigger
+        # (an axborotnoma publication record, or a genuine different act's
+        # own "Qonun"/"Qonunining") well before the scan ever reaches the
+        # quoted-"Qonun" occurrence deep in the same window — the modda-
+        # shaped match the 2026-12-03 heuristic saw after the trigger was
+        # always going to be stopped first by something else regardless.
+        # Zero new rows found; not fixed, same single-occurrence-scope
+        # precedent as the other known_gap records on this list (`gold_id`
+        # 370 "moddsi" typo, `gold_id` 863 "hamda" second-qism gap) — but
+        # guarded here so a FUTURE corpus update introducing a second real
+        # instance of this shape can't hide un-noticed the way the open
+        # "UNVERIFIED" question itself sat unresolved for a week.
+        re_quoted_qonun_ = re.compile(r'([“"])(\s*)Qonun\b')
+        qonun_known_affected_ = {(38279, "article_text")}
+
+        def _blank_quoted_qonun(text: str) -> str:
+            return re_quoted_qonun_.sub(
+                lambda m: m.group(1) + m.group(2) + " " * len("Qonun"), text)
+
+        qonun_newly_affected = []
+        for row_id, doc_id, doc_type, *qonun_texts in con.execute(f"""
+            SELECT file_row_number, doc_id, doc_type, article_text, cross_references, amendment_note
+            FROM {raw}
+            WHERE regexp_matches(lower(coalesce(article_text,'') || ' ' || coalesce(cross_references,'')
+                                       || ' ' || coalesce(amendment_note,'')), 'kodeks|\\bfk\\b')
+        """).fetchall():
+            is_code_ = doc_id in alias_cc_docs_
+            for field, text in zip(alias_fields_, qonun_texts):
+                if not text or not re_quoted_qonun_.search(text):
+                    continue
+                if (row_id, field) in qonun_known_affected_:
+                    continue
+                before = cx_.extract(text, allow_fk_alias=doc_id in alias_fk_docs_,
+                                      is_the_code=is_code_, doc_type=doc_type)
+                after = cx_.extract(_blank_quoted_qonun(text), allow_fk_alias=doc_id in alias_fk_docs_,
+                                     is_the_code=is_code_, doc_type=doc_type)
+                b = [(c.target_kind, c.article, c.struct_number, c.section_number, c.listing, c.qism)
+                     for c in before]
+                a = [(c.target_kind, c.article, c.struct_number, c.section_number, c.listing, c.qism)
+                     for c in after]
+                if b != a:
+                    qonun_newly_affected.append((row_id, doc_id, field))
+        check(len(qonun_newly_affected) == 0,
+              "the quote-opened capitalized-'Qonun' false-stop (gold_id 87) has no "
+              "corpus occurrence beyond the one already documented",
+              f"{len(qonun_newly_affected)} new: {qonun_newly_affected}" if qonun_newly_affected else "")
+
         sup = con.execute(
             "SELECT count(DISTINCT doc_id) FROM v_act_currency WHERE derived_status='superseded'"
         ).fetchone()[0]
