@@ -527,9 +527,97 @@ paragraph here.
   chain) — not yet measured either way.
 
 - **Cleanup rotation — current state: re-ran all fourteen repeatable checks as
-  baseline (zero new findings, zero regressions — the same 5 documented
-  `check_enum_completeness.py` false positives and the same counts across
-  every other check as the 2026-12-05 baseline), then closed that check's
+  baseline first (zero new findings, zero regressions vs. the 2026-12-08
+  baseline — same 5 documented `check_enum_completeness.py` false positives,
+  same pyflakes/vulture/bandit counts, same `check_dead_columns.py` 11
+  flagged/all-previously-explained). Picked up this thread's own "Next"
+  pointer: look at the markdown source or the parquet's own okoz/structure
+  columns for a hand-maintained-vocabulary gap, the same shape
+  `check_enum_completeness.py` catches between Python literals and
+  `corpus.duckdb`'s schema, but untried against those two sources. Scoped it
+  concretely: `okoz/okoz_classifier.md` (the project owner's own OKOZ
+  classifier, parsed by `okoz_parser.py` into `okoz_node`) is a hand-written
+  document, not code — does it actually document every OKOZ sphere the raw
+  corpus itself uses, or only a subset? Neither `check_enum_completeness.py`
+  nor any other existing check can see this: `okoz_codes`/`tsz_codes` are
+  `LIST<VARCHAR>` columns in the raw parquet that are out of scope for a
+  scalar-VARCHAR-column scan, and the only place either is loaded into
+  `corpus.duckdb` at all is `norm_unit.okoz_codes_doc` (General-Part-only,
+  already flagged dead by `check_dead_columns.py`) — the other 53,787 rows'
+  worth of raw classification exists nowhere in the derived database.
+  **Measured directly against the raw parquet** (read once with `pyarrow`,
+  no `corpus.duckdb` involvement needed for this check at all): the real
+  `okoz_codes` format is `D.NN.00.00.00` (a leading single-digit tag — 100%
+  `'1'` corpus-wide, 0 exceptions across all 54,173 rows' worth of codes —
+  then the real 2-digit sphere number); 21 distinct spheres (01-21) are in
+  real use. `okoz/okoz_classifier.md` — and `okoz_parser.py`'s own
+  self-test, which hardcodes `"19 spheres (01..19)"` — documents only
+  01-19. **Spheres 20 and 21 are completely undocumented**: 0 nodes, 0
+  labels, nothing an `okoz_assignment` mapping could ever point at. Real
+  scope: 2,232 distinct documents corpus-wide carry sphere 20 and/or 21 (a
+  title sample — resolutions/orders/laws on health, environment,
+  defence-adjacent topics — shows nothing civil-law-shaped). **Zero live
+  impact on this project's own OKOZ build**, confirmed directly rather than
+  assumed: both Civil Code docs (`-111189` General Part, `-180552` Special
+  Part) carry only sphere sets `{01, 03, 11}` and `{03}` respectively,
+  nowhere near 20/21, and `build_okoz.py`'s `MAPPING` only ever targets
+  sphere-03 nodes (separately reconfirmed `MAPPING` covers all 37/37
+  General-Part leaf `struct_node`s, a clean result, not today's finding).
+  **Not fixed** — fixing the markdown would mean fabricating two spheres'
+  worth of real official OKOZ classifier content this project has no source
+  for; that's the project owner's call, same "don't invent what you don't
+  have" boundary as the hard constraint against inventing `llc_norm`
+  validation. Shipped as a new, permanent, repeatable Cleanup check instead
+  of a one-time diagnostic: `check_okoz_sphere_coverage.py` (the
+  **fifteenth** such check) — re-reads the raw parquet's `okoz_codes`
+  directly and re-flags this (or any future instance of the same shape)
+  every time this rotation re-runs it, rather than letting it surface once
+  and then drift unnoticed. **Proved it first**: a set-diff mutation test
+  against synthetic documented/raw sphere sets (missing-sphere detection,
+  reverse "documented but unused" detection, the format-anomaly regex on a
+  hand-built bad-code list), plus an end-to-end test monkeypatching the real
+  `okoz_parser.parse_okoz()` to drop sphere 03 and confirming the check's own
+  `documented_spheres()` correctly reflects the mutation and recovers after
+  reverting. **Side finding from the same probe** (recorded for context, not
+  tracked as a going-forward gap): `tsz_codes`, the sibling raw list column,
+  is not an independent signal at all — every one of its 52,008 non-empty
+  occurrences corpus-wide is the single literal string `'1.'`, a
+  placeholder/truncated scrape artifact with zero real information,
+  independently explaining (beyond `check_dead_columns.py`'s own schema-level
+  finding) why nothing in this pipeline has ever built anything on it.
+  `check_code_clones.py`/`check_regex_clones.py` re-run after adding the new
+  script: 0 new code-clone pairs (still the same 6); 3 new regex-clone pairs,
+  all `check_okoz_sphere_coverage.py`'s own `RE_RAW_CODE` against
+  `okoz_parser.py`'s dotted-code regexes (0.698/0.576/0.512) — expected,
+  coincidental dotted-code-shape similarity, not a hand-port-drift risk, same
+  precedent as the already-documented 0.689 `RE_STOP_ABBR`↔`RE_SHORT_OTHER_CODE`
+  pair. `verify_transfer.py`: VERIFICATION PASSED, unchanged (no pipeline
+  code touched); `test_transfer_e2e.py` 14/14; all fourteen pre-existing
+  checks re-run clean with no change from this session's own baseline above.
+  No `build_links.py`/`build_okoz.py` change, no `corpus.duckdb` rebuild —
+  only a new standalone check script and this file changed. Last touched
+  2026-12-12.** See Log, 2026-12-12, for the full trace.
+
+  **Next Cleanup rotation**: re-run all fifteen checks. No residual from
+  this thread — the sphere-20/21 gap is recorded as a permanent,
+  currently-zero-impact finding this check will keep re-surfacing, not an
+  open task to chase without a real OKOZ source for those two spheres. The
+  two 2026-12-02 `RE_SECTION_LIST`/`RE_ROMAN_CHAPTER` gaps (see Backlog)
+  remain open at their own documented zero-impact scope. A fresh angle not
+  yet tried: the same markdown-vs-raw-corpus technique just proved out on
+  `okoz_classifier.md` could be pointed at `structure/civil_code_structure.md`
+  next — e.g. does the Special Part (`-180552`, articles 386-1199, currently
+  parsed structurally by `structure_parser.py` too) have any analogous
+  coverage question against a raw signal, the way the General Part's OKOZ
+  sphere set just did; not measured today, General Part OKOZ was today's
+  whole scope.
+
+  Prior state (2026-12-08, now superseded by the bullet above — kept as a
+  one-line pointer, full detail in that date's Log entry): re-ran all
+  fourteen repeatable checks as baseline (zero new findings, zero
+  regressions — the same 5 documented `check_enum_completeness.py` false
+  positives and the same counts across every other check as the 2026-12-05
+  baseline), then closed that check's
   own flagged "blind spot #2" residual: its *access-style* field
   (direct `[key]` indexing, a live KeyError risk, vs. `.get(key, default)`,
   a safe fallback) turned out not to be a "best-effort textual guess" as the
@@ -1975,6 +2063,26 @@ paragraph here.
   just worth a second look if a future session wants to push further.
 
 ### Cleanup
+- **`okoz/okoz_classifier.md` documents only 19 of the 21 OKOZ spheres the raw
+  corpus actually uses (spheres 20 and 21 are completely undocumented).**
+  Found 2026-12-12 via a new permanent Cleanup check, `check_okoz_sphere_
+  coverage.py` (see Active threads and Log for the full measurement): 2,232
+  documents corpus-wide carry a raw `okoz_codes` tag for sphere 20 and/or 21,
+  neither of which has a single node, label, or any other trace in the
+  owner-supplied markdown classifier. Zero live impact on this project's own
+  OKOZ build today (both Civil Code docs stay within spheres {01, 03, 11}/
+  {03}; `build_okoz.py`'s `MAPPING` only ever targets sphere 03). Not fixed
+  and not fixable from inside this project — filling in spheres 20/21 would
+  mean fabricating two spheres' worth of real official OKOZ classifier
+  content with no source for it here; needs the project owner to supply the
+  missing markdown content (or confirm it's deliberately out of scope)
+  before this could ever be closed. Recorded as a permanent, repeatable
+  finding rather than a one-time diagnostic — the new check re-flags it
+  every time the Cleanup rotation re-runs all fifteen checks, so it can't
+  silently drift out of this file's memory the way the `check_enum_
+  completeness.py` access-style blind spot (2026-12-05 to 2026-12-08) or
+  `gold_id` 87's own `notes` field (2026-12-06 to 2026-12-11) each did for
+  days at a time.
 - **Open question: why did 2026-12-09's final `git push` not reach `origin/main`?**
   Found 2026-12-10 at cold start (see this file's own step 0, just revised, and
   Log): the prior session's last commit (gold batch 24 + the 53rd
@@ -2345,6 +2453,149 @@ paragraph here.
 ---
 
 ## Log
+
+### 2026-12-12 — Cleanup rotation: scoped the "Next" pointer's own untried-territory suggestion (markdown source / parquet's okoz columns, not yet looked at by any existing check) into a concrete, measured finding — `okoz/okoz_classifier.md` documents only 19 of the 21 OKOZ spheres the raw corpus actually uses, 0 live impact today, shipped as a fifteenth permanent Cleanup check
+
+**Session start**: fresh container, `git lfs pull` then `python3 -m pip
+install -r requirements.txt`, per this file's own cold-start procedure.
+`git fetch origin main` first, per this file's own step 0: `git log
+origin/main..HEAD` printed nothing (not the 2026-12-10 ahead-of-origin
+near-miss), local `main` was exactly one session stale at `556a196`
+(2026-12-10's commit) while `origin/main` was already at `7807a91`
+(2026-12-11's) — the normal, documented, harmless pattern. `git checkout
+main && git reset --hard origin/main` to sync. `verify_transfer.py`
+baseline: VERIFICATION PASSED, 55 checks, matching yesterday's closing
+state.
+
+**Rotation choice**: Extractor (12-11) and Data currency (12-10) have both
+been touched more recently than Cleanup (12-08) — per this file's own
+"rotate across the three areas rather than draining one" instruction,
+Cleanup is next.
+
+**Baseline**: re-ran all fourteen existing repeatable checks before touching
+anything. `pyflakes *.py`: clean. `vulture *.py --min-confidence 60`:
+clean. `bandit -r . -x ./articles,./documents,./okoz,./structure`: 64
+Medium/4 Low, same known `B608` f-string-SQL-already-audited pattern as
+every prior baseline. `check_sql_bindings.py`: 120/120 clean.
+`check_code_clones.py`: 6 pairs, same as 2026-12-08. `check_fstring_
+interp.py`: 62/62 clean. `check_param_arity.py`: 207/207 clean.
+`check_regex_clones.py`: 8 pairs (same shape as before). `check_dead_
+columns.py`: 11 flagged, all previously hand-verified and explained.
+`check_dead_views.py`: 11 views, all queried. `check_constant_literals.py`:
+clean across 27 files. `check_enum_completeness.py`: same 5 documented
+proper-subset false positives, 13 dict-literal sites (6 direct/7 safe,
+0 indirect) — zero new findings, zero regressions anywhere.
+
+**Picked up this thread's own 2026-12-08 "Next" pointer**: "none yet look
+at the *markdown source* (`documents/`) or the parquet's own `okoz`/
+`structure` columns for an analogous hand-maintained-vocabulary gap the way
+`check_enum_completeness.py` does for corpus.duckdb's schema — untried
+territory, not yet scoped." There is no `documents/` directory in this
+repo (checked); the real markdown sources are `structure/
+civil_code_structure.md` (parsed by `structure_parser.py`) and `okoz/
+okoz_classifier.md` (parsed by `okoz_parser.py`). Scoped the angle onto the
+latter: does the owner-supplied OKOZ classifier markdown actually document
+every OKOZ sphere the raw corpus itself uses?
+
+**Why this specific gap is invisible to every existing check**: `check_
+enum_completeness.py` only pulls scalar VARCHAR base-table columns off
+`corpus.duckdb`'s *live schema* with 2-20 distinct values. `okoz_codes`/
+`tsz_codes` are `LIST<VARCHAR>` columns in the raw parquet — structurally
+out of its scan. And they barely reach `corpus.duckdb` at all: the only
+place either is loaded is `norm_unit.okoz_codes_doc` (General-Part-only,
+document-level, sphere-granularity-only — already flagged dead by
+`check_dead_columns.py` on 2026-10-22). The other 53,787 non-Civil-Code
+rows' worth of raw OKOZ/TSZ tagging exists nowhere in the derived database
+at all — the first check in this project to read the raw parquet directly
+for its own comparison set, rather than going through `corpus.duckdb`.
+
+**Measured directly against `articles/train-00000-of-00001.parquet`** (one
+`pyarrow.parquet.read_table()` call, columns=['doc_id','okoz_codes']; no
+`corpus.duckdb` writes involved): every one of the 21 distinct raw
+`okoz_codes` values corpus-wide matches the format `D.NN.00.00.00` exactly
+(0 format anomalies) — a leading single-digit tag (100% `'1'`, never
+anything else, across all 54,173 rows' worth of codes) then the real
+2-digit OKOZ sphere number. 21 distinct spheres (01-21) are in real use.
+`okoz/okoz_classifier.md` — and `okoz_parser.py`'s own self-test, which
+hardcodes `"19 spheres (01..19)"` as one of its assertions — documents
+only spheres 01-19. **Spheres 20 and 21 have zero presence anywhere in the
+markdown**: no node, no label, no `(see also ...)` cross-reference, nothing
+an `okoz_assignment` mapping could ever resolve against even if one tried.
+Real-world scope: 2,232 distinct `doc_id`s corpus-wide carry sphere 20
+and/or 21 at least once (sphere 20: 107 docs; sphere 21: 2,132 docs, some
+overlap). Hand-sampled 15 of the sphere-21-only docs by title: resolutions/
+orders/laws on international freight transport, disability-care
+institutions, tax regimes for foreign citizens, state budget health
+subsidies, security licensing, youth policy, environmental protection — no
+civil-law shape among them.
+
+**Checked live impact before deciding whether this matters today, not
+assumed**: both Civil Code docs' own raw `okoz_codes` sets are nowhere near
+20/21 — `-111189` (General Part) carries exactly `{01, 03, 11}` on every one
+of its 386 rows (document-level, uniform); `-180552` (Special Part) carries
+exactly `{03}`. `build_okoz.py`'s `MAPPING` dict only ever targets sphere-03
+nodes. Separately re-verified, while here, that `MAPPING` covers all 37/37
+General-Part leaf `struct_node`s (chapters/sections carrying an article
+range) — a clean, complete result confirming this specific angle (hand
+literal vs. markdown-derived tree, the direction `check_enum_completeness.py`
+already generalizes) has no gap; the sphere-count gap found today is a
+different direction entirely (markdown vs. an independent raw signal the
+markdown is supposed to classify). **Zero live impact on this project's own
+OKOZ build.**
+
+**Decision: not fixed.** Filling in spheres 20/21 would mean fabricating two
+spheres' worth of real official OKOZ classifier content with no source for
+it in this repository — squarely the project owner's call, not something to
+guess at from the English sphere-01-19 labels' own naming pattern. Shipped
+as a permanent, repeatable finding instead of a one-time diagnostic:
+`check_okoz_sphere_coverage.py`, the **fifteenth** Cleanup check.
+
+**Proved it before trusting it**: (1) a set-diff mutation test with
+synthetic documented/raw sphere sets — confirmed a dropped sphere is
+flagged as missing, confirmed a documented-but-unused sphere is flagged in
+the reverse direction, confirmed the real format-anomaly regex rejects a
+hand-built bad-code list (`'garbage'`, a single-digit-sphere typo) while
+accepting a non-`'1'` leading tag (deliberately not hardcoded to `'1'`
+specifically, since that's an observed-today fact about the data, not a
+structural guarantee); (2) an end-to-end integration test monkeypatching
+the real `okoz_parser.parse_okoz()` to drop sphere 03's node and confirming
+the check's own `documented_spheres()` helper correctly reflects the
+mutation, then reverting and confirming it recovers.
+
+**Side finding from the same probe** (recorded in the new check's own
+docstring and in Backlog for context, not tracked as a going-forward gap
+since there's nothing to fix): `tsz_codes`, the sibling raw list column, is
+not an independent classification signal at all — every one of its 52,008
+non-empty occurrences corpus-wide is the single literal string `'1.'`, a
+placeholder/truncated scrape artifact carrying zero real information. This
+independently explains, beyond `check_dead_columns.py`'s own schema-level
+"never read" finding, *why* nothing has ever been built on it: there is
+nothing there to build on.
+
+**Regression check after adding the new file**: re-ran `check_code_
+clones.py` (6 pairs, unchanged — the new script's 4 functions don't clone
+anything) and `check_regex_clones.py` (8 → 11 pairs; the 3 new ones are all
+`check_okoz_sphere_coverage.py`'s own `RE_RAW_CODE` against `okoz_parser.py`'s
+dotted-code regexes, 0.698/0.576/0.512 — expected, coincidental
+dotted-digit-code shape similarity given both files parse the same kind of
+source, not a hand-port-drift risk, same precedent as the already-documented
+0.689 `RE_STOP_ABBR`↔`RE_SHORT_OTHER_CODE` pair). Re-ran the other seven
+AST/schema-driven checks (`check_sql_bindings.py`, `check_param_arity.py`,
+`check_constant_literals.py`, `check_fstring_interp.py`, `check_dead_
+columns.py`, `check_dead_views.py`, `check_enum_completeness.py`): all
+byte-identical to this session's own baseline above — the new script has no
+SQL, no large int constants, no DB-schema-keyed dict literals, so none of
+them had any reason to change, and none did. `pyflakes
+check_okoz_sphere_coverage.py`: clean.
+
+**Closing state**: `verify_transfer.py`: VERIFICATION PASSED, 55 checks,
+byte-identical to this morning's baseline (no pipeline code touched —
+`citation_extractor.py`, `build_links.py`, `build_okoz.py`, `corpus.duckdb`
+all untouched today). `test_transfer_e2e.py`: 14/14. Both apps' own queries
+unaffected (no schema change of any kind). Files changed: `check_okoz_
+sphere_coverage.py` (new) and `DAILY_REVIEW.md` only.
+
+---
 
 ### 2026-12-11 — Extractor rotation: picked up `gold_id` 87's "4 unverified candidates" follow-up and found it had actually already been closed 2026-12-06 — just never mirrored into the gold record's own `notes` field, a stale-bookkeeping drift on a data file rather than this file's prose; independently reconfirmed the closure with a stronger, extract()-output-diff method and shipped the permanent guard neither prior session had added
 
