@@ -983,6 +983,108 @@ def main() -> int:
               "corpus occurrence beyond the one already documented",
               f"{len(qonun_newly_affected)} new: {qonun_newly_affected}" if qonun_newly_affected else "")
 
+        # Exhaustive precision audit of `repeal_clause`'s weakest resolution
+        # tier, `date+fuzzy:*` (Data currency rotation, 2026-12-13) — the only
+        # tier in this project with graded confidence at all. `build_links.py`'s
+        # `resolve_fallback()` accepts a fuzzy title match only when
+        # `best_ratio >= 0.80` AND the margin over the second-best same-date
+        # candidate is `>= 0.15`; this had never been independently re-checked
+        # since it shipped. Two corroboration signals considered and discarded
+        # first (see DAILY_REVIEW.md for the full trace): `act.doc_number` is
+        # 0/24,267 populated corpus-wide (a separate dead-column finding, not
+        # pursued here — see Backlog, Cleanup), and `target_locator`'s own
+        # Roman-numeral "boʻlim" references can't be corroborated against the
+        # resolved act's own scraped text because these omnibus acts' raw
+        # scrape never preserves structural heading lines at all — confirmed
+        # by running the identical check against the dominant, already-trusted
+        # `date+title` tier, which scored 0/15 "found" too, proving the method
+        # itself invalid rather than exposing a fuzzy-tier gap. What DOES work:
+        # independently re-deriving `resolve_fallback()`'s own computation
+        # (re-extracting the exact quoted title via `re_item_`/`re_clause_`
+        # from the citing row's raw text, scoring it against every same-date
+        # `act` candidate) and checking whether the winner and margin still
+        # agree with what's stored. Measured corpus-wide: **49/49 `date+fuzzy`
+        # rows independently reconfirm the same winner**; every margin is
+        # comfortably clear of the 0.15 shipping floor (min 0.215, max 0.991).
+        # Hand-verified the two lowest raw ratios (0.87, 0.88) specifically,
+        # since a low ratio alone could mean a coincidental match to a wrong
+        # act rather than a real title variant: both are genuine spelling/
+        # terminology drift on the SAME act (clause_id 557: "majburan"/
+        # "majburiy" davolash + a drug-type list rewritten, "treat" with two
+        # synonyms; clause_id 62: the Soviet-era "propiska" term later
+        # legislatively renamed to "yashash joyi boʻyicha roʻyxatga olinishi"),
+        # not a different act — and the runner-up candidate on each of those
+        # two dates scores 0.448/0.276, an unmistakable gap. Zero genuine
+        # misresolutions found. Guards the threshold and the winner going
+        # forward rather than leaving this a one-time audit: a future corpus
+        # update that narrows a real margin toward 0.15, or that changes which
+        # act `resolve_fallback()` would pick, trips this before it ships.
+        UZ_MONTHS_ = {"yanvar": 1, "fevral": 2, "mart": 3, "aprel": 4, "may": 5, "iyun": 6,
+                      "iyul": 7, "avgust": 8, "sentabr": 9, "oktabr": 10, "noyabr": 11,
+                      "dekabr": 12}
+        re_clause_ = re.compile(r"kuchini\s+yo\wqotgan\s+deb\s+topilsin", re.IGNORECASE)
+        re_item_ = re.compile(
+            r"(?P<y>\d{4})-yil\s+(?P<d>\d{1,2})-(?P<mon>[a-zʻʼʻʼ]+)\w*\s+qabul\s+qilingan"
+            r"[^“”\"]{0,120}?[“\"](?P<title>[^“”\"]{6,300})[”\"]"
+            r"(?:\s*\w*\s*(?P<num>[\dA-ZIVX\-]{2,14})-sonli)?",
+            re.IGNORECASE | re.DOTALL,
+        )
+
+        def norm_title_(s: str) -> str:
+            s = re.sub(r"[ʻʼ'`ʻʼ‘’]", "'", (s or "").lower())
+            return re.sub(r"\s+", " ", s).strip(" .,;:\"'")
+
+        by_date_ = {}
+        for d_id, d_date, d_title in con.execute("SELECT doc_id, doc_date, doc_title FROM act").fetchall():
+            if d_date and d_title:
+                by_date_.setdefault(str(d_date)[:10], []).append((d_id, norm_title_(d_title)))
+
+        import difflib
+        fuzzy_rows = con.execute("""
+            SELECT clause_id, src_row_id, item_no, dst_doc_id, match_method
+            FROM repeal_clause WHERE match_method LIKE 'date+fuzzy%'
+        """).fetchall()
+        fuzzy_src_text = {
+            r_id: text or "" for r_id, text in con.execute(f"""
+                SELECT file_row_number, article_text FROM {raw}
+                WHERE file_row_number = ANY(?)
+            """, [[r[1] for r in fuzzy_rows]]).fetchall()
+        }
+        fuzzy_drifted = []
+        margins = []
+        for clause_id, src_row_id, item_no, dst_doc_id, method in fuzzy_rows:
+            text = fuzzy_src_text.get(src_row_id, "")
+            m0 = re_clause_.search(text)
+            tail = text[m0.end(): m0.end() + 8000] if m0 else ""
+            items = list(re_item_.finditer(tail))
+            if item_no - 1 >= len(items):
+                fuzzy_drifted.append((clause_id, method, "item not re-found"))
+                continue
+            m = items[item_no - 1]
+            mon = next((v for k, v in UZ_MONTHS_.items() if m.group("mon").lower().startswith(k[:4])), None)
+            iso = f"{m.group('y')}-{mon:02d}-{int(m.group('d')):02d}" if mon else None
+            nt = norm_title_(m.group("title"))
+            candidates = by_date_.get(iso, [])
+            scored = sorted(
+                ((difflib.SequenceMatcher(None, nt, dt).ratio(), d_id) for d_id, dt in candidates),
+                reverse=True)
+            if not scored:
+                fuzzy_drifted.append((clause_id, method, "no same-date candidate on re-derivation"))
+                continue
+            best_ratio, best_id = scored[0]
+            second_ratio = scored[1][0] if len(scored) > 1 else 0.0
+            margin = best_ratio - second_ratio
+            margins.append(margin)
+            if best_id != dst_doc_id or margin < 0.15:
+                fuzzy_drifted.append((clause_id, method, best_id, dst_doc_id, round(margin, 3)))
+        check(len(fuzzy_drifted) == 0,
+              "every repeal_clause date+fuzzy resolution independently re-derives "
+              "the same winner, with a safety margin >= 0.15 over the runner-up",
+              f"{len(fuzzy_drifted)} drifted: {fuzzy_drifted}" if fuzzy_drifted else "")
+        if margins:
+            log(f"  [INFO] {len(margins)} date+fuzzy rows; margin over runner-up "
+                f"min {min(margins):.3f}, max {max(margins):.3f}")
+
         sup = con.execute(
             "SELECT count(DISTINCT doc_id) FROM v_act_currency WHERE derived_status='superseded'"
         ).fetchone()[0]

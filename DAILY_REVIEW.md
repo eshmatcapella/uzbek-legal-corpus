@@ -414,7 +414,61 @@ paragraph here.
   `RE_STOP` itself could generalize from, the way `RE_SHORT_OTHER_CODE`
   generalized from one found instance to four.
 
-- **Data currency rotation — current state: picked the "audit an existing
+- **Data currency rotation — current state: exhaustive precision audit of
+  `repeal_clause`'s weakest resolution tier, `date+fuzzy:*` — the only
+  graded-confidence tier in this project, and the Backlog's own queued lead
+  from 2026-12-10 (that note's "five `date+fuzzy:0.87-0.98` rows" was itself
+  stale; the live tier is 49 rows: 0.87/0.88/0.93×1 each, 0.97×2, 0.98×5,
+  0.99×31, 1.00×8 — corrected the scope before auditing it, not just the 11
+  sub-0.99 rows the old count implied). Two corroboration approaches tried
+  and discarded, each measured rather than assumed: (1) `act.doc_number`
+  (meant to hold the cited act's own official serial, e.g. "568-II") is
+  **0/24,267 populated corpus-wide**, confirmed against the raw parquet
+  schema directly — a genuine, previously undocumented dead raw-data
+  column, same class as 2026-12-12's `tsz_codes` side-finding; filed to
+  Backlog > Cleanup, not fixed here. (2) `target_locator`'s Roman-numeral
+  "boʻlim" references can't be corroborated against the resolved act's own
+  re-derived text either — not fuzzy-tier-specific: running the identical
+  check against the dominant, already-trusted `date+title` tier (80
+  same-shaped locators) scored 0/15 "found" too, proving the method itself
+  invalid (these omnibus acts' per-provision scrape drops structural
+  heading lines entirely) rather than exposing a real gap.
+  **What worked**: independently re-deriving `resolve_fallback()`'s own
+  computation end-to-end — re-extracting the exact quoted title via a
+  local `re_item_`/`re_clause_` (deliberate duplicate of `build_links.py`'s
+  own regexes, same precedent as the existing `re_amend_event_` copy) from
+  each citing row's raw text, scoring it with `difflib` against every real
+  same-date `act` candidate, checking whether the winner and the margin
+  over the runner-up still agree with what's stored. **49/49 rows
+  re-derive the identical winner; every margin clears the live 0.15
+  shipping floor by a wide margin (min 0.215, max 0.991).** Hand-verified
+  the two lowest raw ratios (0.87, 0.88 — low enough that a coincidental
+  match to a genuinely different act was a real possibility): both are
+  real spelling/terminology drift on the CORRECT act (a "majburan"/
+  "majburiy davolash" synonym substitution plus a widened drug-type list;
+  the Soviet-era "propiska" term later legislatively renamed to "yashash
+  joyi boʻyicha roʻyxatga olinishi"), not a wrong one — the runner-up
+  candidate on each of those two dates scores 0.448/0.276, an unmistakable
+  gap, confirmed by scoring every same-date act, not just the top two.
+  **Zero genuine misresolutions.** Shipped as a permanent `verify_transfer.py`
+  AC7 guard (56th check) rather than a one-time diagnostic — re-derives and
+  checks every `date+fuzzy` row on every run, so a future corpus update
+  that narrows a real margin toward 0.15, or changes which act
+  `resolve_fallback()` would pick, trips this before it ships.
+  `check_regex_clones.py` gains exactly 2 new pairs (`re_clause_`/`re_item_`
+  IDENTICAL to `build_links.py`'s own `re_clause`/`re_item`) — expected, the
+  deliberate-duplicate-for-independent-verification precedent, not a drift
+  risk. `check_fstring_interp.py`: 63 calls (61→63, both new `{raw}`-only
+  calls verified-constant), 0 new finding; `check_sql_bindings.py`: 122
+  queries, 0 new finding; `pyflakes *.py` clean. `verify_transfer.py`:
+  **VERIFICATION PASSED**, 56 checks (one new); `test_transfer_e2e.py`
+  14/14. No `build_links.py` change, no `corpus.duckdb` rebuild —
+  `repeal_clause` itself was never wrong, only `verify_transfer.py` changed.
+  Last touched 2026-12-13.** See Log, 2026-12-13, for the full trace.
+
+  Prior state (2026-12-10, now superseded by the bullet above — kept as a
+  one-line pointer, full detail in that date's Log entry): picked the
+  "audit an existing
   signal's own extraction correctness" sub-angle — the same flavor as the
   2026-10-08 `date+cc-clause-match` audit and the two conflated-key/
   stale-regex finds (2026-11-16, 2026-11-25), not a fresh pairing of two
@@ -497,34 +551,31 @@ paragraph here.
   extraction sites in `build_links.py`, measured zero live change, shipped a
   permanent `verify_transfer.py` AC7 guard.
 
-  **Next Data currency rotation**: no residual from this thread — the two
-  weak amending-act tiers are now fully audited (80/95 corroborated, 15/95
-  a fully-explained, unfixable raw-scrape gap) and guarded. Cross-signal
+  **Next Data currency rotation**: no residual from this thread — the
+  `repeal_clause` `date+fuzzy:*` tier is now fully audited (49/49
+  re-derive the stored winner, min margin 0.215) and guarded, the same as
+  `article_amendment`'s two weak tiers were on 2026-12-10. Cross-signal
   technique tally, updated: fresh value pairing still the cumulative-yield
   leader at 10 findings across ~13 pairings (untouched today — see Backlog
   for the full list, last added to 2026-11-19); auditing an existing
-  signal's own extraction/join logic now 3 (2026-10-08's `date+cc-clause-
-  match` precedent, 2026-11-25's stale-regex find, today's); dict/join-key
-  safety 3 (2026-11-16, 2026-12-04, 2026-12-07 — still likely
-  near-exhausted per that entry's own "Decision," an AST-level scan still
-  untried if ever picked up); hand-ported-grammar drift 2 (2026-11-28,
-  2026-12-01). Two
-  concrete leads for next time, neither chased today: (1) the same
-  precision-audit treatment given to `article_amendment`'s weak tiers
-  today and to `date+cc-clause-match` on 2026-10-08 has never been applied
-  to `repeal_clause`'s own weakest tiers — the five `date+fuzzy:0.87-0.98`
-  rows (scores below 1.00, the only tier with graded confidence in this
-  project at all) — worth checking whether a sub-1.00 fuzzy score actually
-  predicts a wrong resolution or is just noise, the same question this
-  session asked of the two untested `article_amendment` tiers; (2) a
-  fresh value pairing not yet tried: `llc_implementing_act.n_hits` (how
-  many `cites_cc_foundation` edges justify an act's inclusion) against
-  `v_act_currency.derived_status` for the SAME act, to see whether any
-  `superseded` act's only surviving justification is a `normative` edge
-  that itself predates the supersession (a finer-grained version of the
-  2026-11-19 `amending_doc_id`×`derived_status` pairing, this time on the
-  LLC slice's own inclusion logic rather than the Civil Code's amendment
-  chain) — not yet measured either way.
+  signal's own extraction/join logic now 4 (2026-10-08's `date+cc-clause-
+  match` precedent, 2026-11-25's stale-regex find, 2026-12-10's
+  `article_amendment` weak-tier audit, today's); dict/join-key safety 3
+  (2026-11-16, 2026-12-04, 2026-12-07 — still likely near-exhausted per
+  that entry's own "Decision," an AST-level scan still untried if ever
+  picked up); hand-ported-grammar drift 2 (2026-11-28, 2026-12-01). One
+  concrete lead for next time, not chased today: a fresh value pairing —
+  `llc_implementing_act.n_hits` (how many `cites_cc_foundation` edges
+  justify an act's inclusion) against `v_act_currency.derived_status` for
+  the SAME act, to see whether any `superseded` act's only surviving
+  justification is a `normative` edge that itself predates the
+  supersession (a finer-grained version of the 2026-11-19
+  `amending_doc_id`×`derived_status` pairing, this time on the LLC slice's
+  own inclusion logic rather than the Civil Code's amendment chain) — not
+  yet measured either way. A new, not-yet-chased side finding from today:
+  `act.doc_number` is 0/24,267 populated corpus-wide — a genuine dead raw
+  column, filed to Backlog > Cleanup (not this rotation's lane) rather
+  than fixed here.
 
 - **Cleanup rotation — current state: re-ran all fourteen repeatable checks as
   baseline first (zero new findings, zero regressions vs. the 2026-12-08
@@ -1750,6 +1801,11 @@ paragraph here.
   can't hide behind this result. See Active threads and Log, 2026-12-10,
   for the full trace, including `repeal_clause`'s own untested
   `date+fuzzy:<1.00` tier as the next candidate for this same treatment.
+  **2026-12-13: that candidate done** — 49/49 `date+fuzzy` rows
+  independently reconfirmed (not corroborated-by-text this time; the
+  tier's own winner+margin re-derived directly, since the text-corroboration
+  approach itself proved inapplicable to this tier, see Active threads and
+  Log, 2026-12-13). Zero genuine misresolutions; guarded (56th check).
 - ~~**Does `v_article_currency.has_removed_or_voided_part` (drives the ⚠️
   "part of this article has been removed/voided" badge in both apps'
   Legislative history caption) under-warn for a fully `restated`
@@ -2063,6 +2119,30 @@ paragraph here.
   just worth a second look if a future session wants to push further.
 
 ### Cleanup
+- **`act.doc_number` is 0/24,267 populated corpus-wide — a fully dead raw
+  column.** Found 2026-12-13 (Data currency rotation) while looking for an
+  independent corroboration signal for `repeal_clause`'s `date+fuzzy` tier:
+  the column exists in the raw parquet schema itself (meant to hold the
+  cited act's own official serial number, e.g. "568-II-sonli"), but is an
+  empty string on every single one of 24,267 acts, confirmed directly
+  against the raw parquet, not just this project's own derived `act`
+  table. `build_links.py`'s own code already documents this in a comment
+  ("doc_number is empty for every act in this corpus") but nothing had
+  ever turned that into a checked, permanent finding the way
+  `check_dead_columns.py`/`check_okoz_sphere_coverage.py` do for other
+  raw-data gaps — grepped `build_corpus_db.py`, `build_links.py`, both
+  Streamlit apps, `verify_transfer.py` and `check_dead_columns.py` itself;
+  nothing reads it anywhere. Not fixed (there is no real serial-number
+  source to fill it from), not this rotation's lane to chase further; if
+  picked up by a Cleanup rotation, the natural move is folding it into
+  `check_dead_columns.py`'s own scan (which currently only looks at
+  `corpus.duckdb`'s derived columns, not raw-parquet-only ones like this
+  and `tsz_codes` below) rather than a narrow one-off check.
+  `tsz_codes` (found 2026-12-12, same session as the OKOZ sphere finding)
+  is the same shape — 52,008/52,008 non-empty occurrences are the single
+  literal placeholder `'1.'` — so there may be a small, closable class of
+  "raw column that's uniformly empty/placeholder corpus-wide" findings
+  worth sweeping in one pass rather than finding one at a time.
 - **`okoz/okoz_classifier.md` documents only 19 of the 21 OKOZ spheres the raw
   corpus actually uses (spheres 20 and 21 are completely undocumented).**
   Found 2026-12-12 via a new permanent Cleanup check, `check_okoz_sphere_
@@ -2453,6 +2533,18 @@ paragraph here.
 ---
 
 ## Log
+
+### 2026-12-13 — Data currency rotation: exhaustive precision audit of `repeal_clause`'s weakest tier, `date+fuzzy:*` (49 rows, the only graded-confidence tier in this project) — 49/49 independently reconfirm the stored resolution, min safety margin 0.215 (vs. the 0.15 shipping floor), shipped as a permanent guard; two corroboration approaches tried and discarded along the way, one surfacing a separate dead-column finding (`act.doc_number`, 0/24,267 populated) filed to Backlog
+
+**Session start**: picked up via this file's own rotation rule — last-touched dates were Extractor 2026-12-11, Data currency 2026-12-10, Cleanup 2026-12-12, so Data currency was the stalest. `git fetch origin main` / `git log origin/main..HEAD` / `git log HEAD..origin/main` all confirmed HEAD already matched `origin/main` exactly (no stray-commit near-miss this time); `git checkout main && git merge --ff-only origin/main` fast-forwarded cleanly. Fresh container (`git lfs pull` + `pip install -r requirements.txt`), per the standing cold-start procedure.
+
+Picked up the Backlog's own queued lead from the 2026-12-10 entry: "the same precision-audit treatment given to `article_amendment`'s weak tiers... has never been applied to `repeal_clause`'s own weakest tiers — the five `date+fuzzy:0.87-0.98` rows." That count was itself stale — the live tier breakdown is `0.87`×1, `0.88`×1, `0.93`×1, `0.97`×2, `0.98`×5, `0.99`×31, `1.00`×8 = **49 rows total**, not 5; corrected the scope rather than auditing only the 11 sub-0.99 rows the old note implied.
+
+Tried the same corroboration technique that worked for `article_amendment` on 2026-12-10 (re-derive the resolved act's own text, search it for the target provision) and it failed on two different signals, each measured before being discarded rather than assumed: (1) `act.doc_number` — the column meant to hold the cited act's own official serial number ("568-II") — is **0/24,267 populated corpus-wide**, confirmed via the raw parquet schema directly, not just this project's derived table; `repeal_clause`'s own `cited_number` field (mined straight from the citing text) has nothing to cross-check against. This is a genuine, previously-undocumented dead raw-data column — same class as the 2026-12-12 `tsz_codes` side-finding — filed to Backlog > Cleanup rather than fixed here (not this rotation's lane, and nothing in the pipeline reads it today, confirmed via grep across `build_corpus_db.py`/`build_links.py`/both apps/`verify_transfer.py`/`check_dead_columns.py`). (2) `target_locator`'s Roman-numeral "boʻlim" references (e.g. "VII boʻlimi") can't be corroborated against the resolved act's own re-derived text either — not a fuzzy-tier-specific gap, but a scrape-coverage fact: running the identical check against the dominant, already-trusted `date+title` tier (80 same-shaped locators) found 0/15 "found" there too, proving the method itself invalid (these omnibus acts' per-provision scrape drops structural heading lines entirely, confirmed by eye on doc -36826's own raw text) rather than exposing a real fuzzy-tier weakness.
+
+What did work: independently re-deriving `resolve_fallback()`'s own computation end-to-end — re-extracting the exact quoted title via a local `re_item_`/`re_clause_` (deliberate duplicate of `build_links.py`'s own regexes, same "independent re-derivation, not accidental drift" precedent as the existing `re_amend_event_` copy) from each citing row's raw text, scoring it with `difflib` against every real same-date `act` candidate, and checking whether the winner and the margin over the runner-up still agree with what's stored. **Measured corpus-wide: 49/49 rows re-derive the identical winner; every margin clears the live 0.15 shipping floor by a wide margin (min 0.215, max 0.991).** Hand-verified the two lowest raw ratios specifically (0.87, 0.88 — low enough that a coincidental match to a genuinely different act was a real possibility, not just noise): both are real spelling/terminology drift on the correct act, not a wrong one — clause_id 557's citing text uses "majburan davolash" + an older drug-type pairing where the corpus's stored title now reads "majburiy davolash" + a 3-term list; clause_id 62's citing text still uses the Soviet-era "propiska" term where the act's title was itself later legislatively renamed to "yashash joyi boʻyicha roʻyxatga olinishi" — and the runner-up candidate on each of those two dates scores 0.448/0.276, an unmistakable gap, confirmed by listing every same-date act, not just the top two. Zero genuine misresolutions found.
+
+Shipped as a permanent `verify_transfer.py` AC7 guard (56th check) rather than a one-time diagnostic — re-derives and checks every `date+fuzzy` row every run, so a future corpus update that narrows a real margin toward 0.15, or changes which act `resolve_fallback()` would pick, trips this before it ships. `check_regex_clones.py` gains exactly 2 new pairs from the two new regexes (`re_clause_`/`re_item_` IDENTICAL to `build_links.py`'s `re_clause`/`re_item`) — expected, the deliberate-duplicate-for-independent-verification precedent, not a drift risk. `check_fstring_interp.py`: 63 calls (61→63, the two new `{raw}`-only f-string calls, both verified-constant interpolation), 0 new finding. `check_sql_bindings.py`: 122 queries, 0 new finding. `pyflakes *.py`: clean. `verify_transfer.py`: **VERIFICATION PASSED**, 56 checks (one new); `test_transfer_e2e.py` 14/14. No `build_links.py` change and no `corpus.duckdb` rebuild — `repeal_clause` itself was never wrong, only `verify_transfer.py` changed.
 
 ### 2026-12-12 — Cleanup rotation: scoped the "Next" pointer's own untried-territory suggestion (markdown source / parquet's okoz columns, not yet looked at by any existing check) into a concrete, measured finding — `okoz/okoz_classifier.md` documents only 19 of the 21 OKOZ spheres the raw corpus actually uses, 0 live impact today, shipped as a fifteenth permanent Cleanup check
 
