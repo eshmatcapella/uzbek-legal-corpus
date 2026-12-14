@@ -207,20 +207,20 @@ RE_CLAUSE = re.compile(
     re.IGNORECASE,
 )
 # Another act starting: stop scanning, its numbers are not the Code's.
-# Case-sensitive bare "Qonun" (capital Q) is deliberately its own, case-sensitive
-# alternative rather than folded into the case-insensitive group below: a bare
-# lowercase "qonun" is overwhelmingly the generic word ("qonun hujjatlarida",
-# "in legislation" — 49484 occurrences in the corpus vs. 3 that precede a modda/bob
-# clause), while the corpus capitalizes "Qonun" only when naming a specific Act
-# ("ushbu/mazkur Qonun", "...gi Qonun N-moddasi" — 1006 of 12387 capitalized
-# occurrences precede a modda/bob clause). Measured 2026-09-05: this bare-nominative
-# gap (RE_STOP previously only had the suffixed forms qonuni/qonuniga/qonunining)
-# caused 25 real Civil-Code misattributions in the corpus (see DAILY_REVIEW.md).
-# The same gap was checked for qaror/farmon/nizom and causes zero actual
-# misattributions today — "nizom" bare is already below (case-insensitively, since
-# no generic-phrase collision was found for it), and bare Qaror/Farmon never happen
-# to sit right before an unstopped modda/bob clause in the current corpus — so they
-# are left alone rather than "fixed" against a gap with no measured impact.
+# Bare "Qonun" (capital Q) is deliberately kept OUT of the case-insensitive group
+# below and handled separately via RE_STOP_QONUN_BARE (see that regex's own
+# comment): a bare lowercase "qonun" is overwhelmingly the generic word ("qonun
+# hujjatlarida", "in legislation" — 49484 occurrences in the corpus vs. 3 that
+# precede a modda/bob clause), and it turns out capitalization alone doesn't
+# reliably disambiguate it either — see RE_STOP_QONUN_BARE. Measured 2026-09-05:
+# the original bare-nominative gap (RE_STOP previously only had the suffixed
+# forms qonuni/qonuniga/qonunining) caused 25 real Civil-Code misattributions in
+# the corpus (see DAILY_REVIEW.md). The same gap was checked for qaror/farmon/
+# nizom and causes zero actual misattributions today — "nizom" bare is already
+# below (case-insensitively, since no generic-phrase collision was found for
+# it), and bare Qaror/Farmon never happen to sit right before an unstopped
+# modda/bob clause in the current corpus — so they are left alone rather than
+# "fixed" against a gap with no measured impact.
 #
 # "qonunning" (genitive WITHOUT the "-i-" thematic vowel: qonun+ning, as opposed
 # to qonuni+ning already covered by "qonunining") is a distinct surface form
@@ -342,8 +342,66 @@ RE_STOP = re.compile(
     # place, where it was already live as a wrong `link_edge` row (article
     # "35" misattributed to DOC_GENERAL) before this fix.
     r"qonun\s*\()"
-    r"|Qonun\b"
 )
+# Bare "Qonun" (capital Q, no genitive suffix), split out from RE_STOP above so
+# it can be gated instead of firing unconditionally — the same architecture
+# RE_STOP_KODEKSNING below already uses, for the identical underlying reason.
+# The 2026-09-05 measurement that first added bare "Qonun" (see RE_STOP's own
+# comment above) checked only CAPITALIZATION as the disambiguating signal
+# ("the corpus capitalizes Qonun only when naming a specific Act"), on the
+# theory that a human writer would only capitalize a generic noun by mistake.
+# That theory holds for most of the corpus but not all of it: Uzbek also
+# capitalizes "Qonun" whenever it is simply the first word of a SENTENCE,
+# regardless of whether it means a specific act or the generic noun -- found
+# 2026-12-14 (Extractor rotation), generalizing gold_id 87's own narrower
+# 2026-12-03 finding ("a quoted sentence's own first word") to the same
+# ambiguity's OTHER sentence-initial trigger, a plain period: row 29750's
+# "...kelib chiqadi. Qonun boʻyicha merosxoʻrlarga FK 1135 — 1141-moddalarida
+# koʻrsatilgan..." ("...arises. Intestate heirs are those listed in FK Arts.
+# 1135-1141..." -- "qonun boʻyicha meros" is the ordinary legal term for
+# "intestate succession", not a reference to any named law) and row 40079's
+# "...zaruriyati yoʻq. Qonun talablariga yoxud boshqa huquqiy hujjatlarga
+# muvofiq boʻlmagan bitimlar..." ("...is not required. Transactions not in
+# accordance with LEGAL requirements or other legal instruments..." -- again
+# the generic noun, not a named act) both silently discarded real, later FK
+# citations in the same window (article 112 at row 40079; the FK 1135-1141
+# range at row 29750, recoverable there only by coincidence via an earlier,
+# separate range citation already covering the same articles -- see
+# DAILY_REVIEW.md 2026-12-14 for the "coincidentally covered, still a latent
+# bug" precedent this matches, row 38589 in the 2026-10-30 glued-digit fix).
+#
+# The real distinguishing signal, measured corpus-wide against every one of
+# the 39 bare-"Qonun" stop events in the corpus (2026-12-14): a GENUINE named-
+# act "Qonun" is always either (a) immediately preceded by "ushbu/mazkur/shu"
+# (a demonstrative self-reference to a previously-named law), (b) preceded
+# somewhere in the same gap by a "<subject> toʻgʻrisida(gi)" qualifier naming
+# the law explicitly (the same RE_ACT_QUALIFIER signal RE_STOP_KODEKSNING's
+# own gate already uses below), or (c) directly attached to the very clause it
+# is about to cite ("Qonun 19-moddasining...", nothing but whitespace between
+# "Qonun" and the digit) -- including the common case where a document defines
+# its own name as "Qonun" once via a "(bundan buyon matnda ... Qonun deb
+# yuritiladi)" naming parenthetical (same convention RE_NAMING_PAREN already
+# recognizes for "FK"/"Fuqarolik kodeksi") and then cites its own articles as
+# bare "Qonun N-moddasi" throughout the rest of a long document without
+# repeating the qualifier each time (row 25801, the Leasing Law's own Oliy sud
+# Plenumi commentary: 13 such citations, every one caught correctly by (c)
+# since the digit always follows directly). A sentence-initial capital with
+# NONE of (a)/(b)/(c) is the generic noun, not a named act.
+#
+# Checked corpus-wide before shipping, not just the 2 rows that motivated it:
+# of 39 bare-"Qonun" stop events total, exactly 3 have none of (a)/(b)/(c) and
+# a RE_CLAUSE match still pending in the same window -- gold_id 87 (row 38279,
+# the already-documented quote-opened case, now explained by and fixed via the
+# same general rule rather than needing its own special case), row 29750, and
+# row 40079. Monkey-patched `is_stop()` in place and diffed `extract()`'s own
+# output corpus-wide across all 10,348 candidate rows, old vs. new: exactly
+# these 3 (row, field) pairs change, zero regressions anywhere else -- every
+# other bare-"Qonun" stop in the corpus (36 of 39) already satisfies (a), (b),
+# or (c) and is completely unaffected.
+RE_STOP_QONUN_BARE = re.compile(r"Qonun\b")
+# A "ushbu/mazkur/shu" demonstrative directly before bare "Qonun" (see
+# RE_STOP_QONUN_BARE's own comment, condition (a)).
+RE_QONUN_SELF = re.compile(r"(?:ushbu|mazkur|shu)\s*$", re.IGNORECASE)
 # Bare "kodeksning" (genitive without "-i-"), split out from RE_STOP above so it
 # can be gated on `doc_type` instead of firing unconditionally — see the long
 # comment above RE_STOP's own definition for the full reasoning and the
@@ -788,8 +846,9 @@ def is_stop(gap: str, doc_type: str | None = None) -> bool:
     """Public entry point for callers OUTSIDE this module that need to know
     whether a gap of text between a clause-anchor's match and a later
     candidate citation would make `extract()` itself break off scanning --
-    i.e. the exact same three-part stop test `extract()` applies internally
-    (RE_STOP/RE_STOP_ABBR unconditionally, then RE_STOP_KODEKSNING gated by
+    i.e. the exact same stop test `extract()` applies internally (RE_STOP/
+    RE_STOP_ABBR unconditionally, RE_STOP_QONUN_BARE gated by RE_QONUN_SELF/
+    RE_ACT_QUALIFIER/direct-attachment, then RE_STOP_KODEKSNING gated by
     RE_ACT_QUALIFIER and `doc_type`). Factored out 2026-11-30 (see
     DAILY_REVIEW.md) for the same reason `scan_anchors()` was: found via
     `measure_extractor_recall.py` reporting a steady, never-explained 20
@@ -817,6 +876,17 @@ def is_stop(gap: str, doc_type: str | None = None) -> bool:
     # reasoning and the corpus-wide measurement.
     if RE_STOP.search(gap) or RE_STOP_ABBR.search(gap):
         return True
+    # Bare "Qonun" only means "a specific, different Act is being named" when
+    # one of RE_STOP_QONUN_BARE's own three conditions holds -- see that
+    # regex's comment for the full reasoning and the corpus-wide measurement.
+    # Checks every occurrence in the gap, not just the first: a gap can
+    # contain an earlier, non-qualifying "Qonun" (the generic noun) followed
+    # later by a genuinely different, qualifying one.
+    for qm in RE_STOP_QONUN_BARE.finditer(gap):
+        before, after = gap[:qm.start()], gap[qm.end():]
+        if (RE_QONUN_SELF.search(before) or RE_ACT_QUALIFIER.search(before)
+                or not after.strip()):
+            return True
     m = RE_STOP_KODEKSNING.search(gap)
     if not m:
         return False
@@ -1394,6 +1464,37 @@ def _selftest() -> int:
         ("Fuqarolik kodeksi 22-bobining 5 paragrafi va “Bojxona toʻlovlarini "
          "toʻlash muddatlarini uzaytirish”ning yoʻriqnomaning IV boʻlimi.", {},
          [("section", None, "single")]),
+        # Bare "Qonun" as the GENERIC noun, capitalized only by sentence-
+        # initial position (a period before it, not a quote mark) -- must NOT
+        # stop the scan, same underlying ambiguity as gold_id 87's quote-
+        # opened case but a different trigger shape (found 2026-12-14, see
+        # DAILY_REVIEW.md and RE_STOP_QONUN_BARE's own comment). Real corpus
+        # phrasing, row 40079: "Qonun talablariga ... muvofiq" ("in accordance
+        # with legal requirements") names no act at all.
+        ("Fuqarolik kodeksi 112-moddasi ikkinchi qismiga koʻra bitimlar "
+         "notarial tasdiqlanishi lozim. Qonun talablariga yoxud boshqa "
+         "huquqiy hujjatlarga muvofiq boʻlmagan bitimlar haqiqiy emas, "
+         "116-moddasiga asosan.", {},
+         [("article", "112", "single"), ("article", "116", "single")]),
+        # Control: bare "Qonun" immediately attached to the very clause it
+        # names (nothing but whitespace in between) still stops correctly --
+        # condition (c), the common "document defines its own name as Qonun
+        # once, then cites itself bare throughout" shape (real corpus
+        # phrasing, row 25801, the Leasing Law's own Plenum commentary).
+        ("Fuqarolik kodeksi 591-moddasi va Qonun 14-moddasining ikkinchi "
+         "qismiga koʻra.", {}, [("article", "591", "single")]),
+        # Control: "ushbu/mazkur/shu Qonun" (condition a) must still stop the
+        # scan even when NOT directly attached to a digit -- real corpus
+        # phrasing, row 11799.
+        ("Fuqarolik kodeksi 591-moddasi. Ushbu Qonun va boshqa qonunchilik "
+         "hujjatlari bilan tartibga solinadi, 14-moddasiga muvofiq.", {},
+         [("article", "591", "single")]),
+        # Control: a "...toʻgʻrisida"gi qualifier (condition b) must still stop
+        # the scan even when not directly attached to a digit either -- real
+        # corpus phrasing, row 46605.
+        ('Fuqarolik kodeksi 591-moddasi va “Mahalliy davlat hokimiyati '
+         "toʻgʻrisida”gi Qonun hamda boshqa hujjatlarga muvofiq, "
+         "14-moddasiga asosan.", {}, [("article", "591", "single")]),
     ]
     for text, kwargs, expected in stop_cases:
         got = [(c.target_kind, c.article, c.listing) for c in extract(text, **kwargs)]

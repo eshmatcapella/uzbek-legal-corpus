@@ -3274,8 +3274,8 @@
           "qism": null
         }
       ],
-      "verdict": "known_gap",
-      "notes": "[2026-12-03] NEW known_gap, found while hand-verifying this record after citation_extractor.py's WINDOW-cap removal reached far enough to recover article 386 here for the first time (previously hidden entirely behind the bare 'act' fallback this record's old 'expected' held). The raw text is an omnibus amending law's own 4-item enumerated list, each item inserting an unnumbered new qism into a different Civil Code article (386, 497, 504, 565), each item's inserted text itself beginning with the SAME quoted phrase, capitalized because it opens a new quoted sentence: “Qonun hujjatlarida belgilangan tartibda ...” (\"in the manner established by legislative acts\" -- the generic phrase, not a specific law). RE_STOP's existing case-sensitive bare-‘Qonun’ heuristic (shipped 2026-09-05, measured there at 25 real fixes against 49484 lowercase non-matches) assumes a capitalized ‘Qonun’ always names a specific act; here it's capitalized purely by quoted-sentence position, not because a specific law is being named -- a false stop that, combined with this project's own deliberate break-not-continue design (see Backlog, 'RE_STOP break-vs-continue'), silently drops every later item in the same list (497, 504, 565) once the first one (386) is found and the scan reaches the second item's own copy of the same quoted phrase. Measured corpus-wide: 9 anchor windows contain a capitalized 'Qonun' directly after an opening quote mark; this row is the only one hand-verified so far (3 real citations lost); 4 more (rows 6888, 11799, 27079, 41274) have a modda-shaped match somewhere after their own trigger and are plausible candidates but UNVERIFIED -- worth a dedicated hand check in a future Extractor rotation rather than guessing. Not fixed today given the single hand-verified occurrence (same precedent as every other 1-occurrence item here); if picked up, the fix likely needs to distinguish a quote-opened sentence-initial capital from a genuine named-act capital, not just case-sensitivity alone. See DAILY_REVIEW.md 2026-12-03. [2026-12-11] This record's own notes field had drifted: the 4 \"plausible candidates... UNVERIFIED\" rows (6888, 11799, 27079, 41274) were actually already hand-checked and closed on 2026-12-06 (Extractor rotation) -- 0/5 non-gold_id-87 anchor windows repeat the shape, true corpus-wide count 6 anchor windows not 9 -- but that closure only ever updated this file's own prose (DAILY_REVIEW.md Backlog, 'A quoted inserted sentence's own first word...'); this record's `notes` field was never touched and still read UNVERIFIED, same stale-bookkeeping class as the 2026-11-15 \"paragrifi\" fix. Independently re-confirmed the 2026-12-06 finding today with a stronger, extract()-output-level method (a real corpus-wide before/after diff of extract()'s output with the trigger blanked, rather than hand-reading the window text): of 38 (row,field) pairs corpus-wide containing the trigger shape at all, blanking it changes extract()'s output for exactly this one row -- 0 others, matching 2026-12-06 exactly. Fixed this note's own drift. Also shipped what 2026-12-06 did not: a permanent verify_transfer.py AC7 guard (55th check) so a FUTURE corpus update introducing a second real instance can't go unnoticed the way this record's own notes field just did. See DAILY_REVIEW.md 2026-12-11."
+      "verdict": "correct",
+      "notes": "[2026-12-14] FIXED (Extractor rotation): closed for real, not just reconfirmed. The quote-opened trigger here is one instance of a broader ambiguity -- bare capitalized \"Qonun\" is also capitalized whenever it merely opens a sentence (a plain period, not just a quote mark), independent of whether it names any act at all. Generalized the fix past this record's own narrower 2026-12-03/2026-12-06 scope (\"a quoted sentence's own first word\") to a general rule in citation_extractor.py: bare \"Qonun\" only stops the scan when immediately preceded by \"ushbu/mazkur/shu\", preceded somewhere in the gap by a \"toʻgʻrisida(gi)\" qualifier, or directly attached (nothing but whitespace) to the very clause it names -- see RE_STOP_QONUN_BARE's own comment for the full reasoning. Measured corpus-wide (monkey-patched is_stop() in place, diffed extract()'s real output old vs. new across all 10,348 candidate rows): of 39 bare-\"Qonun\" stop events total, exactly 3 have none of those three signals and a pending clause in the same window -- this record (497/504/565 recovered), row 29750 (FK 1135-1141, previously recoverable only by coincidence via an earlier range citation), and row 40079 (article 112) -- zero regressions anywhere else in the corpus. `link_edge` 10186 -> 10197 (+11). See DAILY_REVIEW.md 2026-12-14 for the full trace. [2026-12-03] NEW known_gap, found while hand-verifying this record after citation_extractor.py's WINDOW-cap removal reached far enough to recover article 386 here for the first time (previously hidden entirely behind the bare 'act' fallback this record's old 'expected' held). The raw text is an omnibus amending law's own 4-item enumerated list, each item inserting an unnumbered new qism into a different Civil Code article (386, 497, 504, 565), each item's inserted text itself beginning with the SAME quoted phrase, capitalized because it opens a new quoted sentence: “Qonun hujjatlarida belgilangan tartibda ...” (\"in the manner established by legislative acts\" -- the generic phrase, not a specific law). RE_STOP's existing case-sensitive bare-‘Qonun’ heuristic (shipped 2026-09-05, measured there at 25 real fixes against 49484 lowercase non-matches) assumes a capitalized ‘Qonun’ always names a specific act; here it's capitalized purely by quoted-sentence position, not because a specific law is being named -- a false stop that, combined with this project's own deliberate break-not-continue design (see Backlog, 'RE_STOP break-vs-continue'), silently drops every later item in the same list (497, 504, 565) once the first one (386) is found and the scan reaches the second item's own copy of the same quoted phrase. Measured corpus-wide: 9 anchor windows contain a capitalized 'Qonun' directly after an opening quote mark; this row is the only one hand-verified so far (3 real citations lost); 4 more (rows 6888, 11799, 27079, 41274) have a modda-shaped match somewhere after their own trigger and are plausible candidates but UNVERIFIED -- worth a dedicated hand check in a future Extractor rotation rather than guessing. Not fixed today given the single hand-verified occurrence (same precedent as every other 1-occurrence item here); if picked up, the fix likely needs to distinguish a quote-opened sentence-initial capital from a genuine named-act capital, not just case-sensitivity alone. See DAILY_REVIEW.md 2026-12-03. [2026-12-11] This record's own notes field had drifted: the 4 \"plausible candidates... UNVERIFIED\" rows (6888, 11799, 27079, 41274) were actually already hand-checked and closed on 2026-12-06 (Extractor rotation) -- 0/5 non-gold_id-87 anchor windows repeat the shape, true corpus-wide count 6 anchor windows not 9 -- but that closure only ever updated this file's own prose (DAILY_REVIEW.md Backlog, 'A quoted inserted sentence's own first word...'); this record's `notes` field was never touched and still read UNVERIFIED, same stale-bookkeeping class as the 2026-11-15 \"paragrifi\" fix. Independently re-confirmed the 2026-12-06 finding today with a stronger, extract()-output-level method (a real corpus-wide before/after diff of extract()'s output with the trigger blanked, rather than hand-reading the window text): of 38 (row,field) pairs corpus-wide containing the trigger shape at all, blanking it changes extract()'s output for exactly this one row -- 0 others, matching 2026-12-06 exactly. Fixed this note's own drift. Also shipped what 2026-12-06 did not: a permanent verify_transfer.py AC7 guard (55th check) so a FUTURE corpus update introducing a second real instance can't go unnoticed the way this record's own notes field just did. See DAILY_REVIEW.md 2026-12-11."
     },
     {
       "gold_id": 88,
@@ -6000,8 +6000,64 @@
       "window": "lamagan, shuningdek Fuqarolik kodeksida nazarda tutilgan boshqa hollarda kelib chiqadi. Qonun boʻyicha merosxoʻrlarga FK 1135 — 1141-moddalarida koʻrsatilgan va navbat tartibida vorislikka chaqiriladigan shaxslar kiradi. Qonunda (FK 1138-moddasi) toʻrtinchi navbatda vorislikka chaqiriluvchi shaxslar doirasi aniq koʻrsatilmaganligi sababli, sudlar toʻrtinchi, beshinchi va oltinchi darajadagi qarindoshlarga kiruvchi merosxoʻrlarni aniqlashda Oila kodeksi 57-moddasiga rioya etishlari lozim. FK 1142-moddasiga muvofiq vasiyat qoldiruvchining merosdan majburiy ulush olish huquqiga ega boʻlgan voyaga yetmagan yoki mehnatga qobiliyatsiz (shu jumladan, farzandlikka olingan) bolalari, uning mehnatga qobiliyatsiz eri(xotini) va ota-onasi (farzandlikka oluvchilari) ham qonun boʻyicha merosxoʻr boʻladilar. Bu oʻrinda shuni nazarda tutish lozimki, taqdim qilish huquqi boʻyicha merosxoʻrlar, meros qoldiruvchining mehnatga qobiliyatsiz boqimlari, ikkinchi va undan keyingi navbatdagi vorislar majburiy ulush olish huquqiga ega emas. 12. Tushuntirilsinki, majburiy ulush miqdori qonunda belgilanganligi sababli vasiyat qiluvchi merosxoʻrlarning bu ulushga nisbatan huquqlarini oʻzgartirishga yoki boshqacha tarzda unga taʼsir etishga haqli emas. Majburiy ulush belgilashda qonun boʻyicha vorislikka chaqirilishi mumkin boʻlgan barcha merosxoʻrlar inobatga olinishi va meros tarkibiga kiruvchi barcha mol-mulkdan kelib chiqilishi lozim. Merosxoʻrga majburiy ulush tayinlashda u meros tariqasida biron-bir asosga koʻra olayotgan barcha narsa, shu jumladan oddiy uy jihozlari va roʻzgʻor buyumlaridan iborat mol-mulkning qiymati ham, bunday merosxoʻr foydasiga qilingan vasiyat majburiyatining qiymati ham inobatga olinadi (FK 1142-moddasi). 13. Sudlar shuni nazarda tutishlari lozimki, quyidagi hollarda ham qonun boʻyicha vorislik mavjud boʻladi: taqdim qilish huquqi boʻyicha vorislik (FK 1140-moddasi); meros transmissiyasi tartibida vorislik (FK 11401-moddasi); meros qoldiruvchining mehnatga qobiliyatsiz boqimlari tomonidan vorislik (FK 1141-moddasi). 14. Taqdim qilish huquqi boʻyicha vorislik qonun boʻyicha merosxoʻr meros ochilgunga qadar vafot etgan taqdirda, unga tegishli ulush uning avlodlariga oʻtishini nazarda tutadi. Bunda ulush taqdim qilinayotgan qonun boʻyicha merosxoʻr bilan birdek darajada qarindosh boʻlgan avlodlar oʻrtasida teng taqsimlanadi. Masalan, agar oʻgʻil (qiz) otasi yoki onasidan oldin vafot etgan boʻlsa, uning bolalari bobosi yoki buvisining vafotidan soʻng qolgan merosga nisbatan taqdim qilish huquqi boʻyicha merosxoʻr boʻladi. Sudlar shuni nazarda tutishlari lozimki, qonun boʻyicha marhum merosxoʻrning eri(xotini) taqdim qilish huquqi boʻyicha voris boʻla olmaydi. 15. Meros transmissiyasi tartibida vorislik vasiyatnoma yoki qonun boʻyicha vorislikka chaqirilgan merosxoʻr (transmittent) meros ochilganidan keyin, lekin uni qabul qilib olishga ulgurmasdan vafot etgan hollarda amalga oshiriladi. Bunday hollarda unga tegishi kerak boʻlgan merosni qabul qilib olish huquqi uning qonun boʻyicha merosxoʻrlariga, agar barcha meros mol-mulk vasiyat qilingan boʻlsa, uning vasiyat boʻyicha merosxoʻrlariga (transmissarlariga) oʻtadi. Meros transmissiyasi quyidagi shartlarda vujudga keladi: meros ochilgan paytda vorislik huquqiga ega boʻlgan vasiyat yoki qonun boʻyicha merosxoʻrning borligi; vasiyat yoki qonun boʻyicha merosxoʻr merosni qabul qilib olishga ulgurmasdan vafot etganligi sababli uning merosdagi ulushi taqdirini hal qilish zarurati paydo boʻlganligi; vafot etgan merosxoʻr uning merosxoʻrlari bilan almashtirilishi mumkinligi. 16. ",
       "expected": [
         {
-          "target_kind": "act",
-          "article": null,
+          "target_kind": "article",
+          "article": "1135",
+          "struct_number": null,
+          "section_number": null,
+          "listing": "range",
+          "qism": null
+        },
+        {
+          "target_kind": "article",
+          "article": "1136",
+          "struct_number": null,
+          "section_number": null,
+          "listing": "range",
+          "qism": null
+        },
+        {
+          "target_kind": "article",
+          "article": "1137",
+          "struct_number": null,
+          "section_number": null,
+          "listing": "range",
+          "qism": null
+        },
+        {
+          "target_kind": "article",
+          "article": "1138",
+          "struct_number": null,
+          "section_number": null,
+          "listing": "range",
+          "qism": null
+        },
+        {
+          "target_kind": "article",
+          "article": "1139",
+          "struct_number": null,
+          "section_number": null,
+          "listing": "range",
+          "qism": null
+        },
+        {
+          "target_kind": "article",
+          "article": "1140",
+          "struct_number": null,
+          "section_number": null,
+          "listing": "range",
+          "qism": null
+        },
+        {
+          "target_kind": "article",
+          "article": "1141",
+          "struct_number": null,
+          "section_number": null,
+          "listing": "range",
+          "qism": null
+        },
+        {
+          "target_kind": "article",
+          "article": "1138",
           "struct_number": null,
           "section_number": null,
           "listing": "single",
@@ -6009,7 +6065,7 @@
         }
       ],
       "verdict": "correct",
-      "notes": ""
+      "notes": "[2026-12-14] Extractor rotation: this record's own 'expected' was stale, not wrong -- generalizing the gold_id 87 fix (see that record's own notes) to bare capitalized \"Qonun\" as a sentence-initial generic noun ('Qonun boʻyicha merosxoʻrlarga', 'by law'/intestate succession, not a named act) recovers this anchor's real citation -- the article 1135-1141 range plus the standalone parenthetical '(FK 1138-moddasi)' mention -- instead of the bare 'act' fallback this record held before. Corrected 'expected' to match citation_extractor.py's new, correct output. See DAILY_REVIEW.md 2026-12-14."
     },
     {
       "gold_id": 161,

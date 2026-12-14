@@ -13,7 +13,8 @@ The naive detector is deliberately dumber than the real one — no list/range
 handling — so it undercounts on its own; the check is one-directional (every
 naive hit must be explained by some extracted citation), not a full diff.
 It reproduces the extractor's own exclusion rules via `cx.is_stop()`
-(RE_STOP/RE_STOP_ABBR unconditionally, RE_STOP_KODEKSNING gated by
+(RE_STOP/RE_STOP_ABBR unconditionally, RE_STOP_QONUN_BARE gated by
+RE_QONUN_SELF/RE_ACT_QUALIFIER/direct-attachment, RE_STOP_KODEKSNING gated by
 RE_ACT_QUALIFIER and the row's own `doc_type`) so a naive hit inside another
 act's own citation (e.g. "FPK 75-moddasi", or a `doc_type='code'` row's own
 "mazkur Kodeksning N-moddasi" self-reference to a DIFFERENT code) is not
@@ -21,6 +22,9 @@ flagged as a miss. Before 2026-11-30 this only checked RE_STOP/RE_STOP_ABBR
 by hand and never passed `doc_type` to `cx.extract()` either — see
 `check_recall()`'s own docstring and DAILY_REVIEW.md 2026-11-30 for the
 20-article/6-chapter false-miss baseline that staleness had been producing.
+RE_STOP_QONUN_BARE's own gate (2026-12-14) needed a dedicated direct check
+here rather than reusing the generic truncate-and-probe pattern the other
+three regexes share — see `check_recall()`'s own inline comment for why.
 
 Where corpus.duckdb already runs the same extractor over both `article_text`
 and `cross_references` (see build_links.py), an earlier hypothesis was that
@@ -161,6 +165,23 @@ def check_recall(rows, alias_docs, naive_re, target_kinds, number_of) -> dict:
                 for regex in (cx.RE_STOP, cx.RE_STOP_ABBR, cx.RE_STOP_KODEKSNING):
                     m = regex.search(window_text)
                     if m and cx.is_stop(window_text[:m.end()], doc_type):
+                        candidates.append(m.start())
+                # RE_STOP_QONUN_BARE can't use the same truncate-at-m.end()
+                # probe as the other three: its own gating (see that regex's
+                # comment) depends on what comes AFTER the match too (is it
+                # directly attached to the clause it names?), and
+                # window_text[:m.end()] throws that away before is_stop() ever
+                # sees it -- the exact same "scoped" staleness shape the
+                # is_own_heading()/_other_code_before() mirrors just below
+                # already guard against, just for a forward- instead of
+                # backward-looking condition. Checked directly here instead,
+                # mirroring RE_STOP_QONUN_BARE's own three conditions against
+                # the real, untruncated text.
+                for m in cx.RE_STOP_QONUN_BARE.finditer(window_text):
+                    before = window_text[:m.start()]
+                    after = window_text[m.end():].lstrip()
+                    if (cx.RE_QONUN_SELF.search(before) or cx.RE_ACT_QUALIFIER.search(before)
+                            or after[:1].isdigit()):
                         candidates.append(m.start())
                 cutoff = min(candidates) if candidates else len(window_text)
                 scoped = window_text[:cutoff]
