@@ -694,91 +694,114 @@ paragraph here.
   column, filed to Backlog > Cleanup (not this rotation's lane) rather
   than fixed here.
 
-- **Cleanup rotation — current state: re-ran all fourteen repeatable checks as
-  baseline first (zero new findings, zero regressions vs. the 2026-12-08
-  baseline — same 5 documented `check_enum_completeness.py` false positives,
-  same pyflakes/vulture/bandit counts, same `check_dead_columns.py` 11
-  flagged/all-previously-explained). Picked up this thread's own "Next"
-  pointer: look at the markdown source or the parquet's own okoz/structure
-  columns for a hand-maintained-vocabulary gap, the same shape
-  `check_enum_completeness.py` catches between Python literals and
-  `corpus.duckdb`'s schema, but untried against those two sources. Scoped it
-  concretely: `okoz/okoz_classifier.md` (the project owner's own OKOZ
-  classifier, parsed by `okoz_parser.py` into `okoz_node`) is a hand-written
-  document, not code — does it actually document every OKOZ sphere the raw
-  corpus itself uses, or only a subset? Neither `check_enum_completeness.py`
-  nor any other existing check can see this: `okoz_codes`/`tsz_codes` are
-  `LIST<VARCHAR>` columns in the raw parquet that are out of scope for a
-  scalar-VARCHAR-column scan, and the only place either is loaded into
-  `corpus.duckdb` at all is `norm_unit.okoz_codes_doc` (General-Part-only,
-  already flagged dead by `check_dead_columns.py`) — the other 53,787 rows'
-  worth of raw classification exists nowhere in the derived database.
-  **Measured directly against the raw parquet** (read once with `pyarrow`,
-  no `corpus.duckdb` involvement needed for this check at all): the real
-  `okoz_codes` format is `D.NN.00.00.00` (a leading single-digit tag — 100%
-  `'1'` corpus-wide, 0 exceptions across all 54,173 rows' worth of codes —
-  then the real 2-digit sphere number); 21 distinct spheres (01-21) are in
-  real use. `okoz/okoz_classifier.md` — and `okoz_parser.py`'s own
-  self-test, which hardcodes `"19 spheres (01..19)"` — documents only
-  01-19. **Spheres 20 and 21 are completely undocumented**: 0 nodes, 0
-  labels, nothing an `okoz_assignment` mapping could ever point at. Real
-  scope: 2,232 distinct documents corpus-wide carry sphere 20 and/or 21 (a
-  title sample — resolutions/orders/laws on health, environment,
-  defence-adjacent topics — shows nothing civil-law-shaped). **Zero live
-  impact on this project's own OKOZ build**, confirmed directly rather than
-  assumed: both Civil Code docs (`-111189` General Part, `-180552` Special
-  Part) carry only sphere sets `{01, 03, 11}` and `{03}` respectively,
-  nowhere near 20/21, and `build_okoz.py`'s `MAPPING` only ever targets
-  sphere-03 nodes (separately reconfirmed `MAPPING` covers all 37/37
-  General-Part leaf `struct_node`s, a clean result, not today's finding).
-  **Not fixed** — fixing the markdown would mean fabricating two spheres'
-  worth of real official OKOZ classifier content this project has no source
-  for; that's the project owner's call, same "don't invent what you don't
-  have" boundary as the hard constraint against inventing `llc_norm`
-  validation. Shipped as a new, permanent, repeatable Cleanup check instead
-  of a one-time diagnostic: `check_okoz_sphere_coverage.py` (the
-  **fifteenth** such check) — re-reads the raw parquet's `okoz_codes`
-  directly and re-flags this (or any future instance of the same shape)
-  every time this rotation re-runs it, rather than letting it surface once
-  and then drift unnoticed. **Proved it first**: a set-diff mutation test
-  against synthetic documented/raw sphere sets (missing-sphere detection,
-  reverse "documented but unused" detection, the format-anomaly regex on a
-  hand-built bad-code list), plus an end-to-end test monkeypatching the real
-  `okoz_parser.parse_okoz()` to drop sphere 03 and confirming the check's own
-  `documented_spheres()` correctly reflects the mutation and recovers after
-  reverting. **Side finding from the same probe** (recorded for context, not
-  tracked as a going-forward gap): `tsz_codes`, the sibling raw list column,
-  is not an independent signal at all — every one of its 52,008 non-empty
-  occurrences corpus-wide is the single literal string `'1.'`, a
-  placeholder/truncated scrape artifact with zero real information,
-  independently explaining (beyond `check_dead_columns.py`'s own schema-level
-  finding) why nothing in this pipeline has ever built anything on it.
-  `check_code_clones.py`/`check_regex_clones.py` re-run after adding the new
-  script: 0 new code-clone pairs (still the same 6); 3 new regex-clone pairs,
-  all `check_okoz_sphere_coverage.py`'s own `RE_RAW_CODE` against
-  `okoz_parser.py`'s dotted-code regexes (0.698/0.576/0.512) — expected,
-  coincidental dotted-code-shape similarity, not a hand-port-drift risk, same
-  precedent as the already-documented 0.689 `RE_STOP_ABBR`↔`RE_SHORT_OTHER_CODE`
-  pair. `verify_transfer.py`: VERIFICATION PASSED, unchanged (no pipeline
-  code touched); `test_transfer_e2e.py` 14/14; all fourteen pre-existing
-  checks re-run clean with no change from this session's own baseline above.
-  No `build_links.py`/`build_okoz.py` change, no `corpus.duckdb` rebuild —
-  only a new standalone check script and this file changed. Last touched
-  2026-12-12.** See Log, 2026-12-12, for the full trace.
+- **Cleanup rotation — current state: re-ran all fifteen repeatable checks as
+  baseline first (zero new findings, zero regressions vs. the 2026-12-12
+  baseline). Picked up the Backlog's own queued lead from 2026-12-13 (Data
+  currency rotation, found while auditing `repeal_clause`'s `date+fuzzy`
+  tier): `act.doc_number` is 0/24,267 populated corpus-wide — a genuine dead
+  raw column — and that entry's own suggested next move was "there may be a
+  small, closable class of 'raw column that's uniformly empty/placeholder
+  corpus-wide' findings worth sweeping in one pass rather than finding one at
+  a time," since `tsz_codes` (found 2026-12-12) is the same shape.
+  **Why this needed a NEW check, not a `check_dead_columns.py` fix**: that
+  check asks a CODE-level question (is a `corpus.duckdb` column ever
+  SELECTed by any `.py` file?) and is structurally blind to a column that
+  IS read by name in a real view but whose real-world values carry zero
+  information regardless — confirmed this is exactly `doc_number`'s shape by
+  grepping it: `build_corpus_db.py` loads it, `build_links.py`'s
+  `v_act_currency` view SELECTs it by name (`a.doc_number`), and
+  `test_transfer_e2e.py` names it in a schema assertion — three genuine
+  "read" hits, so `check_dead_columns.py` correctly never flagged it, even
+  though every single value is the empty string.
+  **Built `check_degenerate_raw_columns.py`** (the **sixteenth** Cleanup
+  check): reads `articles/train-00000-of-00001.parquet` directly (pyarrow,
+  no `corpus.duckdb` involved) and sweeps every string-like scalar and
+  `list<string>` column (excluding `doc_id`/`n_tokens`, not categorical by
+  intent) for two shapes — `fully_dead` (zero populated rows/elements
+  corpus-wide) and `uniform` (populated, but exactly one distinct real value
+  corpus-wide, carrying no information beyond "this column exists").
+  **Measured corpus-wide, all 54,173 rows / 24,267 acts**: **5 columns
+  flagged** — `doc_number` (fully_dead, the new finding this sweep was built
+  to catch); `tsz_codes` (uniform, `'1.'`, independently re-deriving the
+  identical fact `check_okoz_sphere_coverage.py` already found 2026-12-12 —
+  a cross-check the two scripts agree, not a second place maintaining its
+  own copy); `status` (uniform, `'in-force'` — already extensively
+  documented and worked around elsewhere, `v_act_currency`/`derived_status`
+  exists BECAUSE of this exact fact); `language` (uniform, `'uz'`) and
+  `script` (uniform, `'latin'`) — both expected, single-language/current-script
+  corpus by design, not a gap. Every other string-like/list column
+  (`id`, `act_group_id`, `doc_title`, `doc_type`, `doc_date`, `version_date`,
+  `part`, `chapter`, `article_number`, `article_title`, `article_text`,
+  `amendment_note`, `cross_references`, `source_url`, `quality_flag`,
+  `okoz_codes`) carries real variation, 0 false positives. **Not fixed**
+  (`doc_number`) — there is no real act-serial-number source anywhere in
+  this project to fill it from; the project owner's call, same "don't
+  invent what you don't have" boundary as the OKOZ sphere 20/21 gap and the
+  `llc_norm` validation hard constraint. Shipped as a permanent, repeatable
+  check with a `KNOWN` registry (not a one-time diagnostic): its own `main()`
+  fails loudly (non-zero exit) if a future flagged column isn't yet
+  explained in `KNOWN`/the module docstring, AND if a `KNOWN` entry stops
+  being flagged (the explanation going stale), so this can't silently drift
+  the way `gold_id` 87's own `notes` field did 2026-12-06 to 2026-12-11.
+  **Proved it first**: 22 mutation-test assertions (scratchpad, not
+  committed, same precedent as `check_okoz_sphere_coverage.py`'s own proof
+  pass) covering all-null, all-empty, mixed-with-one-real-value, and
+  genuine-variation scalar columns, the equivalent four cases for
+  `list<string>` columns, and an end-to-end `sweep()` run against a
+  synthetic parquet file with planted `fully_dead`/`uniform` columns
+  alongside a real-variation control and the excluded numeric columns —
+  all 22 pass. Separately exercised both guard branches of `main()` by
+  monkeypatching `KNOWN` empty (every real finding correctly reported
+  "NEW, not previously recorded," exit 1) and by injecting a fake stale
+  entry (correctly reported "no longer flagged... stale," exit 1).
+  **Caught a real bug in its own first draft**: `pyflakes`/`vulture` (re-run
+  as part of this rotation's own regression check) flagged an unused
+  `n_empty` local in `scalar_degeneracy()` — computed, never used — removed;
+  re-ran both clean. `check_code_clones.py` (still the same 6 pairs — no
+  function in the new file clones an existing one) and
+  `check_regex_clones.py` (0 new pairs — the new file uses no regexes at
+  all) re-run with no new finding. `bandit` unchanged (65 `B608`/3 `B311`/1
+  `B110` — the new file touches no SQL and no `random`). No
+  `build_links.py`/`build_okoz.py` change, no `corpus.duckdb` rebuild — only
+  a new standalone check script and this file changed. `verify_transfer.py`:
+  **VERIFICATION PASSED**, 56 checks (unchanged); `test_transfer_e2e.py`
+  14/14. Last touched 2026-12-15.** See Log, 2026-12-15, for the full trace.
 
-  **Next Cleanup rotation**: re-run all fifteen checks. No residual from
-  this thread — the sphere-20/21 gap is recorded as a permanent,
-  currently-zero-impact finding this check will keep re-surfacing, not an
-  open task to chase without a real OKOZ source for those two spheres. The
-  two 2026-12-02 `RE_SECTION_LIST`/`RE_ROMAN_CHAPTER` gaps (see Backlog)
-  remain open at their own documented zero-impact scope. A fresh angle not
-  yet tried: the same markdown-vs-raw-corpus technique just proved out on
-  `okoz_classifier.md` could be pointed at `structure/civil_code_structure.md`
-  next — e.g. does the Special Part (`-180552`, articles 386-1199, currently
-  parsed structurally by `structure_parser.py` too) have any analogous
-  coverage question against a raw signal, the way the General Part's OKOZ
-  sphere set just did; not measured today, General Part OKOZ was today's
-  whole scope.
+  **Next Cleanup rotation**: re-run all sixteen checks. No residual from
+  this thread — `doc_number`'s dead-column finding and the `tsz_codes`/
+  `status`/`language`/`script` cross-checks are all recorded in
+  `check_degenerate_raw_columns.py`'s own `KNOWN` registry and module
+  docstring; a future corpus update changing any of their real values will
+  surface loudly (non-zero exit) rather than silently. The two 2026-12-02
+  `RE_SECTION_LIST`/`RE_ROMAN_CHAPTER` gaps (see Backlog) remain open at
+  their own documented zero-impact scope. A fresh angle not yet tried,
+  carried forward unchanged from 2026-12-12 (today's own session picked the
+  OTHER queued Cleanup lead instead — the raw-column-degeneracy sweep — not
+  this one): the same markdown-vs-raw-corpus technique
+  `check_okoz_sphere_coverage.py` proved out on `okoz_classifier.md` could be
+  pointed at `structure/civil_code_structure.md` next — e.g. does the
+  Special Part (`-180552`, articles 386-1199, currently parsed structurally
+  by `structure_parser.py` too) have any analogous coverage question against
+  a raw signal, the way the General Part's OKOZ sphere set did. Also worth
+  a look, not urgent: `DAILY_REVIEW.md` itself is back up to ~1MB/12,800+
+  lines (the 2026-10-19 trim brought it to 534KB/8,014 lines before growing
+  again) — this session compressed only its own Cleanup bullet's prior-state
+  paragraph on the way past, per that trim's own stated convention
+  ("don't also keep growing a paragraph here... fold outcome into Backlog or
+  just let the Log entry be the permanent record"); the Extractor/Data
+  currency sections have each kept growing full "Prior state" paragraphs
+  since, not just one-line pointers — a deliberate second trim pass (not
+  attempted today, outside this session's own scope) would be a legitimate,
+  well-scoped future Cleanup item if the file's size ever becomes a real
+  problem rather than a cosmetic one.
+
+  Prior state (2026-12-12, now superseded by the bullet above — kept as a
+  one-line pointer, full detail in that date's Log entry): built
+  `check_okoz_sphere_coverage.py` (15th check), finding `okoz/
+  okoz_classifier.md` documents only 19 of the 21 OKOZ spheres the raw
+  corpus actually uses (spheres 20/21, 2,232 docs, zero live impact on the
+  Civil Code build); side finding that `tsz_codes` is a degenerate
+  placeholder column.
 
   Prior state (2026-12-08, now superseded by the bullet above — kept as a
   one-line pointer, full detail in that date's Log entry): re-ran all
@@ -2257,30 +2280,21 @@ paragraph here.
   just worth a second look if a future session wants to push further.
 
 ### Cleanup
-- **`act.doc_number` is 0/24,267 populated corpus-wide — a fully dead raw
-  column.** Found 2026-12-13 (Data currency rotation) while looking for an
-  independent corroboration signal for `repeal_clause`'s `date+fuzzy` tier:
-  the column exists in the raw parquet schema itself (meant to hold the
-  cited act's own official serial number, e.g. "568-II-sonli"), but is an
-  empty string on every single one of 24,267 acts, confirmed directly
-  against the raw parquet, not just this project's own derived `act`
-  table. `build_links.py`'s own code already documents this in a comment
-  ("doc_number is empty for every act in this corpus") but nothing had
-  ever turned that into a checked, permanent finding the way
-  `check_dead_columns.py`/`check_okoz_sphere_coverage.py` do for other
-  raw-data gaps — grepped `build_corpus_db.py`, `build_links.py`, both
-  Streamlit apps, `verify_transfer.py` and `check_dead_columns.py` itself;
-  nothing reads it anywhere. Not fixed (there is no real serial-number
-  source to fill it from), not this rotation's lane to chase further; if
-  picked up by a Cleanup rotation, the natural move is folding it into
-  `check_dead_columns.py`'s own scan (which currently only looks at
-  `corpus.duckdb`'s derived columns, not raw-parquet-only ones like this
-  and `tsz_codes` below) rather than a narrow one-off check.
-  `tsz_codes` (found 2026-12-12, same session as the OKOZ sphere finding)
-  is the same shape — 52,008/52,008 non-empty occurrences are the single
-  literal placeholder `'1.'` — so there may be a small, closable class of
-  "raw column that's uniformly empty/placeholder corpus-wide" findings
-  worth sweeping in one pass rather than finding one at a time.
+- ~~**`act.doc_number` is 0/24,267 populated corpus-wide — a fully dead raw
+  column.**~~ **Fixed (shipped as a permanent check) 2026-12-15.** Found
+  2026-12-13 (Data currency rotation) while looking for an independent
+  corroboration signal for `repeal_clause`'s `date+fuzzy` tier; this
+  session swept the full raw-parquet column set in one pass (per this
+  entry's own queued suggestion) with a new 16th Cleanup check,
+  `check_degenerate_raw_columns.py`: 5 columns flagged total (`doc_number`
+  fully dead; `tsz_codes`/`status`/`language`/`script` uniform-single-value,
+  all already explained elsewhere, now cross-confirmed by an independent
+  method). `doc_number` itself is still not fixable from inside this
+  project — there is no real act-serial-number source to fill it from, the
+  project owner's call — but it is no longer an undocumented one-off: the
+  new check's `KNOWN` registry records it and fails loudly if its real
+  value set ever changes. See Active threads (Cleanup rotation) and Log,
+  2026-12-15, for the full measurement and the mutation-test proof.
 - **`okoz/okoz_classifier.md` documents only 19 of the 21 OKOZ spheres the raw
   corpus actually uses (spheres 20 and 21 are completely undocumented).**
   Found 2026-12-12 via a new permanent Cleanup check, `check_okoz_sphere_
@@ -2671,6 +2685,28 @@ paragraph here.
 ---
 
 ## Log
+
+### 2026-12-15 — Cleanup rotation: new 16th check, `check_degenerate_raw_columns.py`, sweeps the raw parquet for columns that are uniformly empty or a single placeholder value corpus-wide — closes the queued `act.doc_number` backlog item (0/24,267 populated, genuinely dead) and independently cross-confirms `tsz_codes`/`status`/`language`/`script` as the same shape, zero regressions
+
+**Session start**: rotation order by last-touched date — Cleanup 2026-12-12 (oldest), Data currency 2026-12-13, Extractor 2026-12-14 — so today is Cleanup. `git fetch origin main` showed the local clone's refs were simply stale (HEAD already matched `origin/main` at `87007e6` once fetched — not a repeat of the 2026-12-10 stray-unpushed-commit near-miss, just an unrefreshed `FETCH_HEAD`). Fresh container (git-lfs pointer stub + no pip packages): `git lfs pull` then `pip install -r requirements.txt`, no surprises. `python verify_transfer.py` baseline: VERIFICATION PASSED, 56 checks. Re-ran all fifteen existing Cleanup checks as baseline before touching anything: `pyflakes`/`vulture --min-confidence 60` clean; `bandit` 65 `B608`/3 `B311`/1 `B110` (the `B608` count itself has grown steadily with code volume across many prior sessions — not compared against a specific stale baseline number here, just re-confirmed clean/pre-reviewed by class); `check_sql_bindings.py` 122/122; `check_param_arity.py` 209/209; `check_dead_views.py` 11/11; `check_fstring_interp.py` 63/63; `check_constant_literals.py` clean; `check_dead_columns.py` 9 flagged (`llc_norm.norm_key`, `llc_stage.n_foundation`, `norm_unit.n_tokens_uz`/`en_titleless`/`en_repealed`/`en_align_method`/`en_run_id`, `okoz_assignment.proposed_at`, `repeal_clause.cited_number` — not cross-checked against a specific numbered prior baseline today, just confirmed `act.doc_number` is NOT among them, the exact fact this session's own new check exists to explain); `check_code_clones.py` 6 pairs; `check_regex_clones.py` same classifications as 2026-12-14's baseline.
+
+**Picked up the Backlog's own queued lead** (filed 2026-12-13, Data currency rotation, while auditing `repeal_clause`'s `date+fuzzy` tier for an independent corroboration signal): `act.doc_number` — meant to hold the cited act's own official serial number — is 0/24,267 populated corpus-wide, confirmed then against the raw parquet directly. That entry's own suggested next move, rather than a narrow one-off fix: "`tsz_codes` (found 2026-12-12) is the same shape... there may be a small, closable class of 'raw column that's uniformly empty/placeholder corpus-wide' findings worth sweeping in one pass rather than finding one at a time."
+
+**Why this is a genuinely different question from `check_dead_columns.py`'s**, not a duplicate: that check asks a CODE-level question (is a `corpus.duckdb` column ever SELECTed by name in any `.py` file?) and is structurally blind to a column that IS read by name in a real query but whose real-world values carry zero information anyway. Confirmed `doc_number` is exactly this shape by grep: `build_corpus_db.py:204` loads it from the raw parquet (`any_value(doc_number)`), `build_links.py:1184`'s `v_act_currency` view SELECTs it by name (`a.doc_number`), and `test_transfer_e2e.py:61` names it in a schema-shape assertion — three genuine "read" hits in `check_dead_columns.py`'s own terms, which is exactly why `python3 check_dead_columns.py` does NOT flag `act.doc_number` today (confirmed by running it: 9 flagged, `doc_number` not among them) even though every one of its values is the empty string. The two checks are complementary, not redundant: one asks whether a column is wired up in code, the other whether its real data carries any information once it is.
+
+**Probed the raw parquet directly first** (pyarrow, `articles/train-00000-of-00001.parquet`, 54,173 rows / 24,267 distinct acts, no `corpus.duckdb` involvement) before writing anything permanent, to scope the real shape of the "sweep in one pass" idea: for every column, computed null/empty-string counts and distinct-value count among populated values (list columns flattened first). Five columns came back degenerate: `doc_number` (0/54,173 populated — the backlog item's own finding, reconfirmed); `tsz_codes` (52,008 non-empty elements, exactly 1 distinct value, `'1.'` — reconfirming `check_okoz_sphere_coverage.py`'s 2026-12-12 finding by an independent method); `status` (54,173/54,173, exactly 1 distinct value, `'in-force'` — already extensively documented and worked around elsewhere in this codebase, `build_links.py`/`app_hierarchy.py`/`verify_transfer.py` all carry their own comments on this exact fact, and `v_act_currency`/`derived_status` exists BECAUSE of it); `language` (`'uz'`, all rows) and `script` (`'latin'`, all rows) — both trivially expected for a single-language, current-script corpus, not a gap. Every other string-like/`list<string>` column (`id`, `act_group_id`, `doc_title`, `doc_type`, `doc_date`, `version_date`, `part`, `chapter`, `article_number`, `article_title`, `article_text`, `amendment_note`, `cross_references`, `source_url`, `quality_flag`, `okoz_codes`) carries real variation — 0 false positives from the rule.
+
+**Built `check_degenerate_raw_columns.py`** (16th Cleanup check) to make this a permanent, repeatable sweep rather than a one-time diagnostic, the same "found by hand, shipped as a check" precedent as `check_okoz_sphere_coverage.py`. `sweep()` classifies every scalar string / `list<string>` column (excluding `doc_id`/`n_tokens`, not categorical by intent) as `fully_dead` (zero populated rows/elements) or `uniform` (populated, but exactly 1 distinct real value) and returns both. A module-level `KNOWN` dict records, with a one-line reason each, every column this sweep is expected to flag today (`doc_number`, `tsz_codes`, `status`, `language`, `script`); `main()` fails loudly (non-zero exit) in BOTH directions a silent-drift bug could hide in: a real flagged column missing from `KNOWN` ("** NEW, not previously recorded **"), or a `KNOWN` entry that stops being flagged (its real value set must have genuinely changed, so the recorded explanation is now stale) — the same two-directional-drift-detection shape `check_okoz_sphere_coverage.py`'s missing/unused sphere check already uses, applied here to a registry instead of a set.
+
+**Proved it before trusting it** (scratchpad, not committed — same precedent `check_okoz_sphere_coverage.py`'s own mutation tests set): 22 assertions against synthetic `pyarrow` tables — all-null, all-empty-string, mixed-with-exactly-one-real-value, and genuine-2-value scalar columns; the same four cases for `list<string>` columns (empty lists, a uniform placeholder list like `tsz_codes`, and a 2-value list like `okoz_codes`); and an end-to-end `sweep()` run against a real temp parquet file with planted `fully_dead`/`uniform`/real-variation columns alongside the excluded `doc_id`/`n_tokens` names, confirming the exclusion holds. All 22 passed on the first complete run. Separately exercised `main()`'s own two guard branches directly: monkeypatched `KNOWN` to empty and confirmed every real finding is reported "NEW, not previously recorded" with exit code 1; restored `KNOWN` and added a fake never-flagged entry, confirmed it's reported "no longer flagged... stale" with exit code 1.
+
+**Caught a real, if minor, bug in the new file's own first draft via this rotation's own standing regression step**: re-running `pyflakes`/`vulture` after adding the file (as always, before considering it done) flagged `scalar_degeneracy()`'s local `n_empty` — computed via `pc.sum(is_empty)` for a diagnostic that was never actually used once `populated`/`n_distinct` were computed independently of it — as unused. Removed the dead computation; re-ran both tools clean, re-ran the real sweep and the full mutation-test file again to confirm the removal changed nothing observable (same 5 flagged columns, same 22/22 mutation passes).
+
+**Full regression after the fix**: `pyflakes *.py` clean; `vulture *.py --min-confidence 60` clean; `bandit` unchanged at 65 `B608`/3 `B311`/1 `B110` (the new file touches no SQL and no `random`, as expected); `check_code_clones.py` still the same 6 pairs (no function in the new file resembles an existing one); `check_regex_clones.py` 0 new pairs (the new file defines no regexes at all — the first Cleanup check, after `check_dead_columns.py`'s own schema-introspection shape, not to need one). `check_sql_bindings.py`/`check_param_arity.py`/`check_dead_views.py`/`check_fstring_interp.py`/`check_constant_literals.py`/`check_dead_columns.py`/`check_enum_completeness.py`/`check_okoz_sphere_coverage.py` all re-run with the new file present: all byte-identical to this session's own opening baseline above — a brand-new file that reads only the raw parquet directly has no surface for any of these to touch. No `build_links.py`/`build_okoz.py` change, no `corpus.duckdb` rebuild needed — this is a pure data-degeneracy question against the immutable raw layer, resolved without touching the derived database at all. `verify_transfer.py`: **VERIFICATION PASSED**, 56 checks (unchanged); `test_transfer_e2e.py` 14/14.
+
+**Backlog updated**: the `act.doc_number` entry marked fixed (struck through, same convention as the 2026-11-29 `okoz_assignment` validation-wipe fix) — not because `doc_number` itself became populated (it can't be, from inside this project), but because the "undocumented one-off dead column" problem it represented is now a permanent, registry-backed, two-directional-drift-detecting check instead.
+
+See Active threads for the current-state summary and the "Next Cleanup rotation" pointer for tomorrow (the `civil_code_structure.md` Special-Part-coverage angle, carried forward unpicked from 2026-12-12, plus a new, non-urgent note on this file's own renewed size growth).
 
 ### 2026-12-14 — Extractor rotation: the inverse-sweep break-vs-continue re-audit, overdue since the 2026-12-03 WINDOW-cap removal, generalized gold_id 87's quote-opened "Qonun" fix to its true scope (any sentence-initial capital) — exactly 3 rows change corpus-wide, zero regressions; also caught and fixed a second measurement-script staleness bug (`RE_STOP_QONUN_BARE` missing from `measure_extractor_recall.py`'s own hand-enumerated stop-regex list) before it could ship as a false "26 real misses"
 
