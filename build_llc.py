@@ -210,6 +210,9 @@ def main() -> int:
             doc_title   VARCHAR,
             doc_date    VARCHAR,
             n_hits      INTEGER,
+            n_normative INTEGER,     -- of n_hits, how many are evidence_kind='normative'
+                                      -- (found in the act's own article_text), not just
+                                      -- LexUZ's editorial cross_references apparatus
             stages      VARCHAR,     -- stages touched, for cites_cc_foundation
             derived_status VARCHAR,
             evidence    VARCHAR
@@ -220,10 +223,22 @@ def main() -> int:
     # each anchor more than one stage, so the llc_norm join fans out to one row
     # per (edge, stage) pair for them -- a plain count(*) would double those
     # acts' hit counts. edge_id is still the unique count of citations found.
+    #
+    # n_normative split out 2026-12-16 (Data currency rotation): a citation
+    # found via evidence_kind='normative' (the article's own article_text)
+    # is real evidence the act substantively references the LLC foundation;
+    # one found only via evidence_kind='editorial' (LexUZ's own added
+    # cross_references column -- see build_links.py EVIDENCE_KIND map) is
+    # apparatus metadata, not something the act's own operative text ever
+    # said. n_hits alone conflates the two; see DAILY_REVIEW.md for the
+    # measurement that motivated this (50/88 cites_cc_foundation acts are
+    # 0-normative, editorial-apparatus-only).
     con.execute("""
         INSERT INTO llc_implementing_act
         SELECT e.src_doc_id, 'cites_cc_foundation', e.src_tier, a.doc_title, a.doc_date,
                count(DISTINCT e.edge_id) AS n_hits,
+               count(DISTINCT e.edge_id) FILTER (WHERE e.evidence_kind = 'normative')
+                                                   AS n_normative,
                string_agg(DISTINCT CAST(n.stage_no AS VARCHAR), ',') AS stages,
                c.derived_status,
                max(e.evidence_clean)
@@ -233,7 +248,7 @@ def main() -> int:
                        AND n.layer = 'foundation'
         JOIN v_act_currency c ON c.doc_id = e.src_doc_id
         WHERE e.hierarchy_rel = 'below' AND e.dst_doc_id = ?
-        GROUP BY 1, 2, 3, 4, 5, 8
+        GROUP BY 1, 2, 3, 4, 5, 9
     """, [CC_GENERAL])
 
     # route (b): scan for acts naming the LLC Law
@@ -257,9 +272,13 @@ def main() -> int:
             FROM act a JOIN v_act_currency c ON c.doc_id = a.doc_id
             WHERE a.doc_id IN (SELECT * FROM UNNEST(?))
         """, [list(hits)]).fetchall()}
+        # route (b)'s own hits are already found by scanning article_text
+        # directly (see the query above) -- never cross_references -- so
+        # every hit here is normative by the same definition, n_normative = n_hits.
         con.executemany(
-            "INSERT INTO llc_implementing_act VALUES (?, 'names_llc_law', ?, ?, ?, ?, NULL, ?, ?)",
-            [[d, meta[d][1], meta[d][2], meta[d][3], v[0], meta[d][4], v[1]]
+            "INSERT INTO llc_implementing_act "
+            "VALUES (?, 'names_llc_law', ?, ?, ?, ?, ?, NULL, ?, ?)",
+            [[d, meta[d][1], meta[d][2], meta[d][3], v[0], v[0], meta[d][4], v[1]]
              for d, v in hits.items() if d in meta],
         )
     con.commit()
@@ -307,6 +326,14 @@ def main() -> int:
         WHERE derived_status = 'superseded'
     """).fetchone()[0]
     log(f"  -> {sup} of them are provably superseded by a later act")
+    n_ed_only, n_ed_only_sup = con.execute("""
+        SELECT count(*), count(*) FILTER (WHERE derived_status = 'superseded')
+        FROM llc_implementing_act
+        WHERE route = 'cites_cc_foundation' AND n_normative = 0
+    """).fetchone()
+    log(f"  -> {n_ed_only} of the cites_cc_foundation acts are backed only by LexUZ's "
+        f"editorial cross_references apparatus, not the act's own operative text "
+        f"(n_normative = 0) -- {n_ed_only_sup} of those {sup} superseded ones among them")
 
     log("\nrepealed company-form articles still cited by an act's own normative text "
         "(editorial/LexUZ-apparatus matches excluded -- see REPEALED_COMPANY_ARTICLES):")

@@ -1124,6 +1124,34 @@ def main() -> int:
         check(cur_status == "superseded",
               "the 2001 LLC Law is detected as repealed by the 2026 Law")
 
+        # n_normative added 2026-12-16 (Data currency rotation): of an
+        # implementing act's n_hits, how many are evidence_kind='normative'
+        # (found in the act's own article_text) rather than only
+        # 'editorial' (LexUZ's own cross_references apparatus). Sanity
+        # bounds so a future build_llc.py regression (e.g. a join fanning
+        # out n_normative past n_hits, or back to NULL) fails loudly
+        # instead of silently mis-rendering app_llc.py's 📎 badge.
+        bad_bounds = con.execute("""
+            SELECT count(*) FROM llc_implementing_act
+            WHERE n_normative IS NULL OR n_normative < 0 OR n_normative > n_hits
+        """).fetchone()[0]
+        check(bad_bounds == 0,
+              "every llc_implementing_act.n_normative is a real count between "
+              "0 and n_hits inclusive")
+        names_llc_law_mismatch = con.execute("""
+            SELECT count(*) FROM llc_implementing_act
+            WHERE route = 'names_llc_law' AND n_normative <> n_hits
+        """).fetchone()[0]
+        check(names_llc_law_mismatch == 0,
+              "every names_llc_law implementing act is fully normative "
+              "(route (b) only ever scans article_text, never cross_references)")
+        n_ed_only = con.execute("""
+            SELECT count(*) FROM llc_implementing_act
+            WHERE route = 'cites_cc_foundation' AND n_normative = 0
+        """).fetchone()[0]
+        log(f"  [INFO] {n_ed_only} of the cites_cc_foundation implementing acts are "
+            f"backed only by LexUZ's editorial cross_references apparatus")
+
     # ---------------------------------------------------------------- report
     log("\nreconciliation detail (articles needing a human decision):")
     for kind, key, detail in con.execute("""

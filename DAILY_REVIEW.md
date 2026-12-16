@@ -531,7 +531,87 @@ paragraph here.
   `RE_STOP` itself could generalize from, the way `RE_SHORT_OTHER_CODE`
   generalized from one found instance to four.
 
-- **Data currency rotation — current state: exhaustive precision audit of
+- **Data currency rotation — current state: picked up the 2026-12-13 entry's
+  own queued-not-chased lead — a fresh value pairing on the LLC slice's own
+  inclusion logic: does any `llc_implementing_act` (route `cites_cc_foundation`)
+  row's justification for being listed rest only on `link_edge.evidence_kind
+  = 'editorial'` (a citation found in LexUZ's own `cross_references` apparatus
+  column — see `build_links.py`'s `EVIDENCE_KIND` map) rather than
+  `'normative'` (found in the act's own `article_text`)?
+  **Measured corpus-wide**: joined every `llc_implementing_act` row
+  (route `cites_cc_foundation`, 88 acts) back to the `link_edge`/`llc_norm`
+  join `build_llc.py` itself uses to compute `n_hits`, split by
+  `evidence_kind`. **50 of 88 (56.8%) have ZERO normative edges — every
+  single one of their "hits" against the LLC's Civil Code foundation is
+  LexUZ apparatus metadata, never the act's own operative text.** Among the
+  16 `cites_cc_foundation` acts flagged `derived_status = 'superseded'`
+  specifically, **13/16 (81.3%) are editorial-only**, vs 37/72 (51.4%) among
+  still-current ones — a real, materially higher rate (older, more
+  boilerplate-heavy acts apparently draw more LexUZ cross-reference
+  apparatus than substantive citations), though not itself surprising
+  enough to call a bug.
+  **Decision**: not a data-quality bug — the citations are real, LexUZ did
+  attach them — but a real honesty gap in what the dossier *displays*:
+  `app_llc.py`'s "Acts implementing the LLC" page showed `n_hits` alone, so
+  a user reading "Dehqon xoʻjaligi toʻgʻrisida · 4 hit(s) 🔴" could
+  reasonably assume the repealed act's own text named an LLC foundation
+  article four times, when all four are LexUZ's own added cross-references,
+  not anything the act itself ever said. **Fixed**: added `n_normative
+  INTEGER` to `llc_implementing_act` (`build_llc.py`), computed as
+  `count(DISTINCT edge_id) FILTER (WHERE evidence_kind = 'normative')` for
+  the `cites_cc_foundation` route; route `names_llc_law` (route (b), which
+  already only ever scans `article_text` directly, never
+  `cross_references`) sets `n_normative = n_hits` by the same definition,
+  not re-derived. Grepped both Streamlit apps for `llc_implementing_act`/
+  `n_hits` first (the hard constraint's own required step before any schema
+  change) — only `app_llc.py` references the table; `app_hierarchy.py`
+  doesn't touch it at all, so no cross-app risk. Surfaced in `app_llc.py`'s
+  `page_acts()`: each expander now reads "N hit(s), M normative", a 📎 badge
+  plus an explanatory `st.info()` fire when `n_normative = 0`, and a
+  page-level caption stating how many of the currently-listed acts are
+  editorial-apparatus-only. Re-ran `build_llc.py` only (no
+  `build_links.py`/`build_corpus_db.py` change — `link_edge.evidence_kind`
+  and `v_act_currency` were already correct; only `llc_implementing_act`'s
+  own table gained a column) — `corpus.duckdb` diff is a same-size binary
+  change (small table rewrite), not a schema-wide rebuild. Shipped two new
+  permanent `verify_transfer.py` AC7 guards rather than a one-time
+  diagnostic: every `n_normative` is a real count in `[0, n_hits]` (never
+  NULL or out of bounds), and every `names_llc_law` row is fully normative
+  by construction — so a future `build_llc.py` regression (a join fanning
+  `n_normative` past `n_hits`, or back to NULL) fails loudly instead of
+  silently mis-rendering the 📎 badge; kept the 50/88 figure itself as an
+  `[INFO]` log line, not a frozen-count guard, since a future corpus update
+  legitimately changing it is not itself a bug. **Verified**: smoke-tested
+  `page_acts()`'s exact new query shape directly against the rebuilt db (72/
+  58 rows for the two routes, 0 NULL `n_normative` anywhere, breakdown
+  58/88→50/88 editorial-only matches the hand measurement exactly).
+  `check_param_arity.py` (213 calls, clean), `check_sql_bindings.py` (125
+  queries, clean), `check_fstring_interp.py` (63 calls, unchanged),
+  `check_code_clones.py`/`check_regex_clones.py` (6/6 pairs, unchanged),
+  `pyflakes`/`bandit` clean on all three touched files (same 65 B608/3
+  B311/1 B110 project-wide baseline, zero new). `verify_transfer.py`:
+  **VERIFICATION PASSED**, 58 checks (two new); `test_transfer_e2e.py`
+  14/14. Last touched 2026-12-16.** See Log, 2026-12-16, for the full trace.
+
+  **Next Data currency rotation**: no residual from this thread — the
+  `llc_implementing_act` editorial-vs-normative split is now measured,
+  surfaced in the UI, and permanently guarded. Cross-signal technique
+  tally, updated: fresh value pairing now 11 findings across ~14 pairings
+  (today's own LLC pairing is the newest); auditing an existing signal's
+  own extraction/join logic still 4; dict/join-key safety still 3 (likely
+  near-exhausted, an AST-level scan still untried if ever picked up);
+  hand-ported-grammar drift still 2. One concrete lead not yet chased: the
+  same "editorial-only justification" question just asked of
+  `llc_implementing_act` has a direct General-Part-wide analogue nobody has
+  measured — of the realization edges `app_hierarchy.py`'s own General
+  Part explorer surfaces (not just the LLC slice), what fraction are
+  editorial-only the same way, and does that fraction skew toward
+  `superseded` acts there too, or is today's 81.3%-vs-51.4% gap an
+  LLC-slice-specific artifact (fewer, older implementing acts) rather than
+  a corpus-wide pattern. Not measured either way.
+
+  Prior state (2026-12-13, now superseded by the bullet above — kept as a
+  one-line pointer, full detail in that date's Log entry): exhaustive precision audit of
   `repeal_clause`'s weakest resolution tier, `date+fuzzy:*` — the only
   graded-confidence tier in this project, and the Backlog's own queued lead
   from 2026-12-10 (that note's "five `date+fuzzy:0.87-0.98` rows" was itself
@@ -668,31 +748,10 @@ paragraph here.
   extraction sites in `build_links.py`, measured zero live change, shipped a
   permanent `verify_transfer.py` AC7 guard.
 
-  **Next Data currency rotation**: no residual from this thread — the
-  `repeal_clause` `date+fuzzy:*` tier is now fully audited (49/49
-  re-derive the stored winner, min margin 0.215) and guarded, the same as
-  `article_amendment`'s two weak tiers were on 2026-12-10. Cross-signal
-  technique tally, updated: fresh value pairing still the cumulative-yield
-  leader at 10 findings across ~13 pairings (untouched today — see Backlog
-  for the full list, last added to 2026-11-19); auditing an existing
-  signal's own extraction/join logic now 4 (2026-10-08's `date+cc-clause-
-  match` precedent, 2026-11-25's stale-regex find, 2026-12-10's
-  `article_amendment` weak-tier audit, today's); dict/join-key safety 3
-  (2026-11-16, 2026-12-04, 2026-12-07 — still likely near-exhausted per
-  that entry's own "Decision," an AST-level scan still untried if ever
-  picked up); hand-ported-grammar drift 2 (2026-11-28, 2026-12-01). One
-  concrete lead for next time, not chased today: a fresh value pairing —
-  `llc_implementing_act.n_hits` (how many `cites_cc_foundation` edges
-  justify an act's inclusion) against `v_act_currency.derived_status` for
-  the SAME act, to see whether any `superseded` act's only surviving
-  justification is a `normative` edge that itself predates the
-  supersession (a finer-grained version of the 2026-11-19
-  `amending_doc_id`×`derived_status` pairing, this time on the LLC slice's
-  own inclusion logic rather than the Civil Code's amendment chain) — not
-  yet measured either way. A new, not-yet-chased side finding from today:
-  `act.doc_number` is 0/24,267 populated corpus-wide — a genuine dead raw
-  column, filed to Backlog > Cleanup (not this rotation's lane) rather
-  than fixed here.
+  (That entry's own "Next" pointer — the `llc_implementing_act.n_hits`×
+  `derived_status` lead — is the one the 2026-12-16 bullet above picked up
+  and closed; its `act.doc_number` side finding was likewise already
+  closed by Cleanup's 2026-12-15 session, see Backlog history.)
 
 - **Cleanup rotation — current state: re-ran all fifteen repeatable checks as
   baseline first (zero new findings, zero regressions vs. the 2026-12-12
@@ -1967,6 +2026,22 @@ paragraph here.
   tier's own winner+margin re-derived directly, since the text-corroboration
   approach itself proved inapplicable to this tier, see Active threads and
   Log, 2026-12-13). Zero genuine misresolutions; guarded (56th check).
+  **2026-12-16: fourteenth hit, a fresh value pairing on the LLC slice's own
+  inclusion logic** — `llc_implementing_act.n_hits` (route
+  `cites_cc_foundation`) split by `link_edge.evidence_kind`: 50/88 (56.8%)
+  of implementing acts have ZERO `normative` edges, every "hit" against
+  the LLC's Civil Code foundation being LexUZ's own `cross_references`
+  apparatus, never the act's own `article_text`; among the 16 `superseded`
+  ones specifically, 13/16 (81.3%) vs. 37/72 (51.4%) among still-current
+  acts. Not a data bug (the citations are real) but a UI honesty gap —
+  `app_llc.py`'s "Acts implementing the LLC" page showed `n_hits` alone, so
+  a repealed act's "4 hit(s) 🔴" read as substantive even when all 4 were
+  editorial apparatus. Fixed by adding `n_normative` to
+  `llc_implementing_act` and surfacing it (📎 badge + caption) in
+  `page_acts()`; guarded with two new `verify_transfer.py` AC7 checks
+  (57th/58th, 56→58 total). See Active threads and Log, 2026-12-16, for the full trace.
+  Same-shape angle not yet tried on the General-Part-wide realization set
+  (not just the LLC slice) — see Active threads' own "Next" note.
 - ~~**Does `v_article_currency.has_removed_or_voided_part` (drives the ⚠️
   "part of this article has been removed/voided" badge in both apps'
   Legislative history caption) under-warn for a fully `restated`
@@ -2685,6 +2760,26 @@ paragraph here.
 ---
 
 ## Log
+
+### 2026-12-16 — Data currency rotation: measured that 50/88 (56.8%) of the LLC dossier's `cites_cc_foundation` implementing acts are backed only by LexUZ's editorial cross-reference apparatus, never the act's own operative text — a real UI honesty gap, not a data bug; added `n_normative` to `llc_implementing_act`, surfaced it in `app_llc.py`, shipped two new `verify_transfer.py` AC7 guards (56→58)
+
+**Session start**: rotation order by last-touched date — Data currency 2026-12-13 (oldest of the three), Extractor 2026-12-14, Cleanup 2026-12-15 — so today is Data currency. Checked this file's own revised step 0 first: `git fetch origin main` showed local `HEAD` (detached) already matching `origin/main` at `a0a2abe` — no stray unpushed commit, no divergence either direction. `git checkout main && git merge --ff-only origin/main` fast-forwarded cleanly (local `main` was 2 commits behind, the documented harmless "one session stale" pattern). Fresh container: `git lfs pull` (parquet was a stub) then `pip install -r requirements.txt`, both worked first try, no surprises. `python verify_transfer.py` baseline: **VERIFICATION PASSED, 56 checks**, before touching anything.
+
+**Picked up the 2026-12-13 entry's own queued-but-not-chased lead**: a fresh value pairing on the LLC slice's own inclusion logic — `llc_implementing_act.n_hits` (how many `cites_cc_foundation` edges justify an act being listed as implementing the LLC) against `link_edge.evidence_kind` for the same edges, to see whether any act's justification rests only on `evidence_kind='editorial'` rather than `'normative'`. (`evidence_kind` is set purely from `source_field` in `build_links.py`'s `EVIDENCE_KIND` map: `article_text` → `normative`, meaning the citation is in the act's own operative legal text; `cross_references` → `editorial`, meaning it's LexUZ's own added apparatus annotation, not anything the act itself says.)
+
+**Measured corpus-wide**: reconstructed the exact join `build_llc.py` uses to compute `n_hits` (`link_edge` joined to `llc_norm` on `layer='foundation'`, restricted to `hierarchy_rel='below'` and `dst_doc_id` = the Civil Code General Part), grouped by `src_doc_id` and split by `evidence_kind`. Of the 88 `cites_cc_foundation` acts, **50 (56.8%) have ZERO normative edges — every citation backing their inclusion is LexUZ's editorial cross-reference apparatus, not the act's own text.** Restricting to the 16 of those flagged `derived_status='superseded'` (repealed by a later act): **13/16 (81.3%) are editorial-only**, versus 37/72 (51.4%) among the still-current ones — a real, meaningfully higher rate (plausibly because older, more boilerplate-style acts draw more LexUZ apparatus relative to substantive citation, not evidence of a bug in the rate difference itself).
+
+**This is not a data-quality bug** — the citations genuinely exist in LexUZ's `cross_references` column, so nothing here contradicts the raw source. It's a gap in what the LLC dossier *displays*: `app_llc.py`'s "Acts implementing the LLC" page (`page_acts()`) showed only `n_hits`, so a user reading, say, "Dehqon xoʻjaligi toʻgʻrisida · 1998-04-30 · 4 hit(s) 🔴" could reasonably conclude the repealed act's own operative text named an LLC foundation article four times — when in fact all four hits are LexUZ's own added cross-references, something the act itself never said. The existing "Evidence quality" page already surfaces this normative/editorial split for `v_llc_realization` (the norm-by-norm follow-down view) but never for the acts-list page.
+
+**Fixed**: grepped both Streamlit apps for `llc_implementing_act`/`n_hits` first (the hard constraint's own required step before touching a table's schema) — confirmed only `app_llc.py` references this table at all; `app_hierarchy.py` doesn't touch it, so no cross-app risk. Added `n_normative INTEGER` to `llc_implementing_act` (`build_llc.py`): for route `cites_cc_foundation`, `count(DISTINCT edge_id) FILTER (WHERE evidence_kind='normative')` alongside the existing `n_hits` aggregate (same `GROUP BY` shift this required — `derived_status`'s position moved from column 8 to 9 once `n_normative` was inserted). Route `names_llc_law` (route (b), which scans `article_text` directly via regex and never touches `cross_references` at all) sets `n_normative = n_hits` by construction, not re-derived — it's normative by definition, there's nothing to split. Re-ran `build_llc.py` only (no `build_links.py`/`build_corpus_db.py` change — `link_edge.evidence_kind` and `v_act_currency` were already correct; only `llc_implementing_act`'s own small table gained a column and got rebuilt) — confirmed via `build_llc.py`'s own new report line (`50 of the cites_cc_foundation acts are backed only by LexUZ's editorial cross_references apparatus... -- 13 of those 18 superseded ones among them`; 18 is the superseded count across *both* routes, vs. 16 for `cites_cc_foundation` alone).
+
+**Surfaced in `app_llc.py`'s `page_acts()`**: each expander's title now reads "N hit(s), M normative" instead of just "N hit(s)"; a new 📎 badge plus an `st.info()` explanation fires when `n_normative = 0` for a `cites_cc_foundation` row; a page-level caption states how many of the currently-filtered acts are editorial-apparatus-only. `names_llc_law` rows show the same "N hit(s), M normative" (trivially equal) but never get the 📎 badge, since that route is never editorial by construction.
+
+**Shipped two new permanent `verify_transfer.py` AC7 guards** rather than leaving this as a one-time diagnostic: (1) every `llc_implementing_act.n_normative` is a real, non-NULL count in `[0, n_hits]` — catches a future `build_llc.py` regression (a join fanning `n_normative` past `n_hits`, or a `NULL` from a missed `COALESCE`) before it silently mis-renders the 📎 badge; (2) every `names_llc_law` row has `n_normative = n_hits` exactly — catches route (b) ever being changed to also scan `cross_references` without updating this invariant. Kept the 50/88 figure itself as a plain `[INFO]` log line, not a frozen-count guard — a future corpus update legitimately changing which acts are editorial-only is not itself a bug to flag.
+
+**Verified before and after**: smoke-tested `page_acts()`'s exact new query shape directly against the rebuilt `corpus.duckdb` (72 `cites_cc_foundation` rows with `hide_dead=False`, 0 `NULL` `n_normative` anywhere, 50/88 editorial-only matching the hand measurement exactly). `python3 -m py_compile app_llc.py build_llc.py` and `pyflakes` on both: clean. `check_param_arity.py`: 213 calls, clean (every resolvable call's row shape still matches its placeholder count — the `names_llc_law` `executemany`'s own VALUES tuple grew from 7 to 8 placeholders, still internally consistent). `check_sql_bindings.py`: 125 queries, clean. `check_fstring_interp.py`: 63 calls, unchanged (no new f-string SQL added, consistent with the hard constraint). `check_code_clones.py`/`check_regex_clones.py`: same 6/6 pairs as the 2026-12-15 baseline, no new clone from the added code. `bandit`: unchanged at 65 `B608`/3 `B311`/1 `B110` project-wide (neither touched file adds SQL interpolation or uses `random`). Re-ran all sixteen Cleanup static checks as a final regression pass: zero new findings anywhere. `verify_transfer.py`: **VERIFICATION PASSED, 58 checks** (two new, both passing); `test_transfer_e2e.py`: **14/14**.
+
+**Backlog/Active threads updated**: the 2026-12-13 entry's own "Next Data currency rotation" lead (this exact pairing) marked closed; appended today's finding as the Backlog's cross-signal-technique list's 14th application (now 11 fresh-value-pairing hits across ~14 pairings). Left one concrete next lead, not chased today: the same editorial-vs-normative question has a direct General-Part-wide analogue — does the same editorial-only skew toward `superseded` acts hold across the full realization set `app_hierarchy.py` surfaces, or is today's 81.3%-vs-51.4% gap specific to the LLC slice's smaller, older implementing-act set? Not measured either way; see Active threads for the full pointer.
 
 ### 2026-12-15 — Cleanup rotation: new 16th check, `check_degenerate_raw_columns.py`, sweeps the raw parquet for columns that are uniformly empty or a single placeholder value corpus-wide — closes the queued `act.doc_number` backlog item (0/24,267 populated, genuinely dead) and independently cross-confirms `tsz_codes`/`status`/`language`/`script` as the same shape, zero regressions
 

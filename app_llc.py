@@ -424,7 +424,7 @@ def page_acts() -> None:
     route = st.radio("Route", ["cites_cc_foundation", "names_llc_law"], horizontal=True)
     hide_dead = st.toggle("Hide superseded", value=True)
     rows = q("""
-        SELECT l.tier, l.doc_title, l.doc_date, l.n_hits, l.stages,
+        SELECT l.tier, l.doc_title, l.doc_date, l.n_hits, l.n_normative, l.stages,
                l.derived_status, l.evidence, a.version_date,
                p.n_voided, p.locators, p.last_voided_on, p.last_voided_by_title
         FROM llc_implementing_act l
@@ -434,17 +434,30 @@ def page_acts() -> None:
         ORDER BY l.tier, l.n_hits DESC
     """, [route, not hide_dead])
     st.write(f"**{len(rows)}** acts")
+    if route == "cites_cc_foundation":
+        n_ed_only = sum(1 for r in rows if r[4] == 0)
+        st.caption(f"{n_ed_only} of these are cited only via LexUZ's editorial "
+                   f"cross_references apparatus — the act's own operative text never "
+                   f"names the foundation article (marked 📎 below).")
     for tier in sorted({r[0] for r in rows}):
         st.markdown(f"### Tier {tier} — {TIER_LABEL.get(tier, '?')}")
-        for (_, title, date, n, stages, derived, ev, version_date,
+        for (_, title, date, n, n_norm, stages, derived, ev, version_date,
              n_voided, locators, voided_on, voided_by) in [r for r in rows if r[0] == tier]:
             dead = " 🔴" if derived == "superseded" else ""
             partial = " ⚠️" if n_voided else ""
-            with st.expander(f"{title[:95]} · {date or '—'} · {n} hit(s){dead}{partial}"):
+            editorial_only = route == "cites_cc_foundation" and n_norm == 0
+            apparatus = " 📎" if editorial_only else ""
+            hits_label = f"{n} hit(s)" if n_norm is None else f"{n} hit(s), {n_norm} normative"
+            with st.expander(f"{title[:95]} · {date or '—'} · {hits_label}{dead}{partial}{apparatus}"):
                 if stages:
                     st.caption(f"touches LLC stage(s): {stages}")
                 if derived == "superseded":
                     st.error("Superseded by a later act — not current law.")
+                if editorial_only:
+                    st.info("Every citation found here is from LexUZ's own editorial "
+                            "cross_references apparatus, not this act's own article "
+                            "text — weaker evidence that the act substantively "
+                            "references the LLC foundation.")
                 if n_voided:
                     st.warning(f"Still current law overall, but **{n_voided}** of its "
                                f"own provisions ({locators}) have been individually "
