@@ -983,6 +983,124 @@ def main() -> int:
               "corpus occurrence beyond the one already documented",
               f"{len(qonun_newly_affected)} new: {qonun_newly_affected}" if qonun_newly_affected else "")
 
+        # Extractor rotation, 2026-12-17: `RE_STOP`'s case-insensitive group
+        # has five BARE words with no genitive/possessive-suffix requirement
+        # at all (nizom, konstitutsiya, buyrugʻi, buyrugi, reglament) --
+        # unlike qonuni/qonuniga/qonunining/qonunning/kodeksi/kodeksining/
+        # farmoni/farmonining/qarori/qarorining, which all require a
+        # suffix, these five fire on the bare dictionary word, case-
+        # insensitively, with no capitalization gate and no \b boundary --
+        # exactly the kind of unconditional-generic-noun risk that turned
+        # out to be real for bare "Qonun" (fixed 2026-12-14, see
+        # RE_STOP_QONUN_BARE's own comment) and for "qonunning" (2026-09-15).
+        # The 2026-12-14 entry's own "Next" pointer flagged this group as
+        # never re-audited the same way, at today's much larger post-
+        # WINDOW-cap-removal scan reach.
+        #
+        # Measured corpus-wide, same methodology as every RE_STOP fix on
+        # this list: a variant regex with exactly one alternative removed,
+        # diffing `extract()`'s real output old vs. new across all 10,348
+        # candidate rows (not a synthetic re-implementation). Result:
+        # nizom changes 4 (row, field) pairs, konstitutsiya changes 6,
+        # buyrugʻi/buyrugi/reglament change 0 each -- a true, hand-verified
+        # zero (all three DO occur inside real anchor windows corpus-wide;
+        # they just never happen to sit before a pending RE_CLAUSE match in
+        # the current corpus).
+        #
+        # Hand-read all 10 non-zero (row, field) pairs against the raw
+        # text. Every one is the OPPOSITE of the bare-Qonun bug: removing
+        # the word's stop power would be a REGRESSION, not a fix.
+        # konstitutsiya (6/6): every citation that would newly appear is a
+        # CONSTITUTION article number (53/55/39/73) that would get silently
+        # relabeled as a Civil Code article of the same number -- e.g. row
+        # 2329's "Konstitutsiyasining 55-moddasi" would wrongly become FK
+        # art. 55. Unlike bare "qonun", "Konstitutsiya" is never the
+        # ambiguous generic noun in this corpus -- it is always THE
+        # Constitution, one specific, unambiguous act -- so the
+        # unconditional stop is already exactly correct. nizom (4/4): row
+        # 38838's "mazkur Nizomning 20-27-moddalariga" would wrongly
+        # attribute a government resolution's own ATTACHED regulation's
+        # articles 20-27 to the Civil Code; row 40429's "VI boʻlim" (that
+        # same regulation's own Part VI) would wrongly become Civil Code
+        # Part VI; rows 38185/38184 (LexUZ "qarang" cross-reference
+        # commentary) would wrongly attribute an explicitly different,
+        # separately-named regulation's own "II-/III-boʻlimi" to the Code.
+        # Not the bare-Qonun shape either -- "nizom" never appears here as a
+        # sentence-initial-capitalized generic noun with nothing
+        # identifying after it; every trigger genuinely names a specific
+        # regulation (either the citing document's own attached one, or an
+        # explicitly different one), so `RE_STOP` correctly stops every
+        # time.
+        #
+        # Decision: no fix -- falsified the hypothesis that this group
+        # shares bare-Qonun's ambiguity. Guarded anyway, same precedent as
+        # the self-naming-alias guard and the gold_id 87 guard just above:
+        # a future corpus update could introduce a genuine instance of
+        # either shape (a real generic-noun "nizom"/"konstitutsiya", or a
+        # real citation hiding behind "reglament"/"buyrugʻi"/"buyrugi"),
+        # and without this the next session would have to re-derive today's
+        # whole measurement from scratch just to notice.
+        genericnoun_known_ = {
+            "nizom": frozenset({(38838, "article_text"), (40429, "article_text"),
+                                 (38185, "cross_references"), (38184, "cross_references")}),
+            "konstitutsiya": frozenset({(2329, "cross_references"), (7224, "article_text"),
+                                         (39909, "article_text"), (1402, "cross_references"),
+                                         (11208, "article_text"), (8856, "article_text")}),
+            "buyrugʻi": frozenset(), "buyrugi": frozenset(), "reglament": frozenset(),
+        }
+
+        def genericnoun_key_(c):
+            return (c.target_kind, c.article, c.struct_number, c.section_number,
+                    c.listing, c.qism, c.start, c.end)
+
+        genericnoun_rows_ = con.execute(f"""
+            SELECT file_row_number, doc_id, doc_type, article_text, cross_references, amendment_note
+            FROM {raw}
+            WHERE regexp_matches(lower(coalesce(article_text,'') || ' ' || coalesce(cross_references,'')
+                                       || ' ' || coalesce(amendment_note,'')), 'kodeks|\\bfk\\b')
+        """).fetchall()
+        genericnoun_baseline_ = {}
+        for row_id, doc_id, doc_type, *gn_texts in genericnoun_rows_:
+            is_code_ = doc_id in alias_cc_docs_
+            for field, text in zip(alias_fields_, gn_texts):
+                if not text:
+                    continue
+                cits = cx_.extract(text, allow_fk_alias=doc_id in alias_fk_docs_,
+                                    is_the_code=is_code_, doc_type=doc_type)
+                genericnoun_baseline_[(row_id, field)] = [genericnoun_key_(c) for c in cits]
+
+        genericnoun_orig_re_ = cx_.RE_STOP
+        genericnoun_orig_pattern_ = genericnoun_orig_re_.pattern
+        genericnoun_unexpected_ = []
+        for word, known_ in genericnoun_known_.items():
+            variant_pattern_ = genericnoun_orig_pattern_.replace(word + "|", "", 1)
+            if variant_pattern_ == genericnoun_orig_pattern_:
+                genericnoun_unexpected_.append((word, "ALTERNATIVE NOT FOUND IN RE_STOP"))
+                continue
+            cx_.RE_STOP = re.compile(variant_pattern_)
+            changed_ = set()
+            try:
+                for row_id, doc_id, doc_type, *gn_texts in genericnoun_rows_:
+                    is_code_ = doc_id in alias_cc_docs_
+                    for field, text in zip(alias_fields_, gn_texts):
+                        if not text:
+                            continue
+                        cits = cx_.extract(text, allow_fk_alias=doc_id in alias_fk_docs_,
+                                            is_the_code=is_code_, doc_type=doc_type)
+                        after_ = [genericnoun_key_(c) for c in cits]
+                        if after_ != genericnoun_baseline_.get((row_id, field), []):
+                            changed_.add((row_id, field))
+            finally:
+                cx_.RE_STOP = genericnoun_orig_re_
+            if changed_ != known_:
+                genericnoun_unexpected_.append(
+                    (word, sorted(changed_ - known_), sorted(known_ - changed_)))
+        check(len(genericnoun_unexpected_) == 0,
+              "RE_STOP's bare case-insensitive words (nizom/konstitutsiya/buyrug'i/"
+              "buyrugi/reglament) affect exactly the hand-verified (row,field) set "
+              "if their stop power were removed -- no new instance, none resolved",
+              f"{genericnoun_unexpected_}" if genericnoun_unexpected_ else "")
+
         # Exhaustive precision audit of `repeal_clause`'s weakest resolution
         # tier, `date+fuzzy:*` (Data currency rotation, 2026-12-13) — the only
         # tier in this project with graded confidence at all. `build_links.py`'s

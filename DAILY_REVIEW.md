@@ -81,112 +81,96 @@ thread closes, fold its outcome into Backlog (if a residual remains) or
 just let the Log entry be the permanent record — don't also keep growing a
 paragraph here.
 
-- **Extractor rotation — current state: picked up the 2026-12-09 entry's own
-  "Next" pointer — the never-yet-tried INVERSE sweep: catalog every distinct
-  word/phrase that precedes a dropped (not misattributed) citation across
-  every known_gap and already-fixed bug, to see whether they share a common
-  shape `RE_STOP` itself could generalize from. Re-ran the 2026-09-12
-  break-vs-continue audit at full corpus scale for the first time since the
-  WINDOW-cap removal (2026-12-03) and several other scan-reach changes since
-  — the backlog's own note on that audit explicitly flagged this as overdue
-  ("worth re-checking this same way after any large corpus update... the
-  next large-window-reach change should be re-checked against the same way").
-  **Measured**: 967 total stop-break events corpus-wide, 542 windows with at
-  least one `RE_CLAUSE` match still pending after the break (vs. the
-  2026-09-12 baseline's 552 — about the same order of magnitude, not the
-  blowup a naive guess might expect). A targeted "does the Code's own name
-  reappear in the discarded span" check (the gold_id 587/597 shape) found
-  zero new instances of THAT shape. But cataloguing the 24 windows triggered
-  specifically by bare capitalized "Qonun" with a pending clause, classified
-  by what immediately precedes each trigger (quote mark, "ushbu/mazkur/shu",
-  a "toʻgʻrisida(gi)" qualifier, or neither), surfaced a GENERALIZATION of
-  gold_id 87's own narrower finding: the 2026-09-05/2026-12-03 measurements
-  both assumed capitalization alone disambiguates "Qonun" from the generic
-  noun, but Uzbek also capitalizes it whenever it merely opens a SENTENCE (a
-  plain period, not just a quote mark) — row 29750's "...kelib chiqadi. Qonun
-  boʻyicha merosxoʻrlarga FK 1135 — 1141-moddalarida..." ("qonun boʻyicha
-  meros" = "intestate succession", a generic legal term) and row 40079's
-  "...zaruriyati yoʻq. Qonun talablariga ... muvofiq boʻlmagan bitimlar..."
-  ("in accordance with legal requirements", again generic) both silently
-  discarded real FK citations the same way gold_id 87 did.
-  **Fixed properly** (not just reconfirmed): split bare "Qonun" out of
-  `RE_STOP` into its own `RE_STOP_QONUN_BARE`, gated the same way
-  `RE_STOP_KODEKSNING` already is — stops only when immediately preceded by
-  "ushbu/mazkur/shu", preceded somewhere in the gap by a "toʻgʻrisida(gi)"
-  qualifier, or directly attached (nothing but whitespace) to the very
-  clause it names (covers the common case of a document defining its own
-  name as "Qonun" once via a naming parenthetical and citing itself bare
-  throughout, e.g. row 25801's Leasing Law commentary, 13 occurrences, all
-  correctly still gated). **Measured corpus-wide before shipping**:
-  monkey-patched `is_stop()` in place and diffed `extract()`'s real output,
-  old vs. new, across all 10,348 candidate rows — exactly 3 (row, field)
-  pairs change (gold_id 87's own row 38279, +3 articles; row 29750, +8
-  citations net; row 40079, +1 article), **zero regressions anywhere else**
-  (36 of the 39 bare-"Qonun" stop events in the corpus already satisfy one
-  of the three gating conditions and are completely unaffected). `gold_id`
-  87 corrected from `known_gap` to `correct` in place (closes it for real,
-  not just the 2026-12-11 bookkeeping fix's reconfirmation); a second,
-  previously-uninspected record for the SAME row 29750 (`gold_id` 160, a
-  separate anchor on the literal "Fuqarolik kodeksida" phrase, bare `act`
-  fallback before) was also stale and corrected to the new, richer expected
-  output. `score_gold.py`: **934/934 scored, 0 drift**, precision
-  3711/3719→3721/3729 (99.8%), recall 3711/3743→3721/3750 (99.2%) — every
-  remaining mismatch is one of the pre-existing documented known_gap/
-  cross-clause-inference items, zero unexplained noise.
-  **A second staleness bug found and fixed along the way**:
-  `measure_extractor_recall.py`'s own cutoff computation hand-enumerates the
-  stop regexes (`RE_STOP, RE_STOP_ABBR, RE_STOP_KODEKSNING`) — the exact
-  clone-maintenance risk `is_stop()` was factored out to prevent (2026-11-30),
-  now recurring because a NEW regex (`RE_STOP_QONUN_BARE`) was added without
-  updating this second, independent enumeration. Worse, it couldn't just be
-  added to the list unchanged: that enumeration's own probe
-  (`cx.is_stop(window_text[:m.end()], doc_type)`) truncates the text being
-  checked right at the trigger's own end, which throws away exactly the
-  "what comes after" context `RE_STOP_QONUN_BARE`'s new direct-attachment
-  condition needs — the other three regexes' gates never looked forward, so
-  this never mattered before. Caught immediately by re-running
-  `measure_extractor_recall.py` as the very first post-fix step (as this
-  rotation's own convention requires): 26 false "real misses" appeared the
-  moment the extractor fix alone was measured against the OLD unpatched
-  script. Added a dedicated direct check (mirroring `RE_STOP_QONUN_BARE`'s
-  three conditions against the real, untruncated window text, same
-  local-mirror precedent `is_own_heading()`/`_other_code_before()` already
-  set in this file) instead of forcing it through the shared probe; re-ran:
-  **real misses 26→0** (article), chapter/qism checks unaffected (still 0).
-  `build_links.py`/`build_llc.py` re-run (no `corpus.duckdb` schema change):
-  `link_edge` 10186→10197 (+11); both Streamlit apps' own core views
-  (`v_realization_struct`, `v_llc_realization`) smoke-tested directly against
-  the rebuilt `corpus.duckdb`, both apps' source parses clean. All ten
-  Cleanup static-analysis checks re-run: `check_regex_clones.py` gains
-  exactly 1 new pair (`RE_ANCHOR_SELF`↔`RE_QONUN_SELF`, 0.613, same
-  coincidental-shared-alternation-shape precedent as the already-documented
-  0.731/0.733 pairs, not a drift risk); every other check unchanged from the
-  2026-12-13 baseline. `verify_transfer.py`: **VERIFICATION PASSED**, 56
-  checks (unchanged — this is a real extractor fix protected by self-tests +
-  the gold set, not a new permanent guard); `test_transfer_e2e.py` 14/14;
-  `citation_extractor.py` self-tests 79→83 (4 new: the fix, plus 3 controls
-  guarding the self/qualifier/direct-attachment gates still fire correctly).
-  Last touched 2026-12-14.** See Log, 2026-12-14, for the full trace.
+- **Extractor rotation — current state: picked up the 2026-12-14 entry's own
+  "Next" pointer — re-audit `RE_STOP`'s case-insensitive group for the same
+  sentence-initial/generic-noun ambiguity bare "Qonun" turned out to have,
+  at today's much larger post-WINDOW-cap-removal scan reach. Narrowed the
+  target first: of that group, five words are BARE (no genitive/possessive
+  suffix requirement at all) — `nizom`, `konstitutsiya`, `buyrugʻi`,
+  `buyrugi`, `reglament` — unlike `qonuni*`/`kodeksi*`/`farmoni*`/`qarori*`,
+  which all require a suffix. These five are the real candidates for the
+  bare-Qonun shape (an unconditional, un-gated stop on a plain dictionary
+  word); the suffixed ones already behave like "qonunning" (2026-09-15),
+  not like bare "Qonun".
+  **Measured corpus-wide** with the same method as every `RE_STOP` fix on
+  this list — a variant regex with exactly one alternative removed, diffing
+  `extract()`'s real output old vs. new across all 10,348 candidate rows:
+  `nizom` changes 4 (row, field) pairs, `konstitutsiya` changes 6,
+  `buyrugʻi`/`buyrugi`/`reglament` change 0 each (a true, hand-verified
+  zero — all three occur inside real anchor windows corpus-wide, they just
+  never happen to sit before a pending `RE_CLAUSE` match today).
+  **Hand-read all 10 non-zero pairs against the raw text — hypothesis
+  falsified, in the opposite direction from bare-Qonun.** Every one of the
+  10 is a case where the unconditional stop is already CORRECT, and
+  removing it would be a regression: `konstitutsiya` (6/6) only ever
+  guards CONSTITUTION article numbers (53/55/39/73) from being silently
+  relabeled as Civil Code articles of the same number (row 2329:
+  "Konstitutsiyasining 55-moddasi" would become FK art. 55) — unlike bare
+  "qonun", "Konstitutsiya" is never the corpus's ambiguous generic noun, it
+  is always THE Constitution, one specific act, so there is no
+  capitalization-driven false-stop to fix. `nizom` (4/4) only ever guards a
+  genuinely different regulation's own numbering from leaking into the
+  Code: row 38838's "mazkur Nizomning 20-27-moddalariga" is a government
+  resolution citing its OWN attached regulation's articles 20-27 (not the
+  Code); row 40429's "VI boʻlim" is that regulation's own Part VI; rows
+  38185/38184 (LexUZ "qarang" commentary) name an explicitly different,
+  separately-titled regulation's own "II-/III-boʻlimi". None of the 10
+  reaches a sentence-initial-capital-with-nothing-after-it shape the way
+  gold_id 87 did.
+  **Decision: no fix.** Shipped a permanent `verify_transfer.py` guard
+  (59th check) instead of leaving today's negative result a one-time
+  diagnostic — same precedent as the self-naming-alias guard and the
+  gold_id 87 guard: asserts the exact hand-verified (row, field) set for
+  each of the five words, so a future corpus update introducing a genuine
+  instance of either shape (a real generic "nizom"/"konstitutsiya", or a
+  real citation hiding behind "reglament"/"buyrugʻi"/"buyrugi") can't go
+  unnoticed. No `citation_extractor.py` change, no `build_links.py` rerun,
+  no `corpus.duckdb` rebuild (nothing to re-derive — only `verify_transfer.py`
+  changed). `score_gold.py`: **934/934 scored, 0 drift**, precision
+  3721/3729 (99.8%), recall 3721/3750 (99.2%) — unchanged, as expected.
+  `verify_transfer.py`: **VERIFICATION PASSED**, 59 checks (one new, ~20s
+  runtime); `citation_extractor.py` self-tests 83/83; `test_transfer_e2e.py`
+  14/14; `check_fstring_interp.py`/`check_sql_bindings.py`/
+  `check_param_arity.py`/`check_regex_clones.py` (the four most relevant to
+  this change) and the remaining seven static-analysis checks all re-run
+  clean, no new finding beyond already-documented ones. Fresh container
+  this session: `git lfs pull` + `pip install -r requirements.txt` with no
+  surprises, `git log origin/main..HEAD` empty (no stray ahead commit).
+  Last touched 2026-12-17.** See Log, 2026-12-17, for the full trace.
 
   **Next Extractor rotation**: run `measure_extractor_recall.py` first as
-  always (it would have caught today's own measurement-script staleness
-  immediately, and did). The break-vs-continue audit is now re-confirmed at
-  542/967 (2026-09-12's 552 baseline) with the targeted re-anchor check
-  finding zero new instances of the gold_id 587/597 shape — no residual from
-  that angle. 2 known_gap items remain open at their own documented
-  single-occurrence scope: `gold_id` 370 ("moddsi" typo), `gold_id` 863 (the
-  `hamda`-second-qism gap). A fresh angle not yet tried: today's fix only
-  checked bare capitalized "Qonun" for the sentence-initial-capitalization
-  ambiguity; `RE_STOP`'s OTHER case-sensitive-vs-generic-noun risks were
-  never re-audited the same way — "Nizom"/"Konstitutsiya"/"Reglament" are
-  folded into the case-INSENSITIVE group (no capitalization gate at all), on
-  the strength of a zero-collateral-loss measurement from 2026-09-05/
-  2026-09-12 that predates the window-cap removal and is worth re-checking at
-  today's much larger scan reach, the same way the `RE_STOP` break-vs-continue
-  audit itself just was. The uniform gold sampler can be redrawn with a fresh
-  `--seed` again (934 records, unchanged in count by today's fix — only 2
-  existing records' own `expected` were corrected in place, no new records
-  added); the novel sampler is still genuinely empty (0/0).
+  always. The bare-case-insensitive-word hypothesis is now fully closed —
+  all 5 candidates measured and hand-verified, 0 fixes needed, guarded. 2
+  known_gap items remain open at their own documented single-occurrence
+  scope: `gold_id` 370 ("moddsi" typo), `gold_id` 863 (the `hamda`-second-
+  qism gap) — neither crosses the project's own fix-vs-defer threshold yet.
+  A fresh angle not yet tried: today's audit only checked the five BARE
+  words in `RE_STOP`'s case-insensitive group; the group's four SUFFIXED
+  words that are themselves case-insensitive (`qonunning`, `kodeksining`,
+  `farmonining`, `qarorining` — genitive forms, as opposed to `qonuni`/
+  `kodeksi`/`farmoni`, which are case-insensitive but morphologically
+  simpler possessive forms) have never been audited the same
+  remove-and-diff way either; worth checking whether any of them carries a
+  comparable false-stop risk before assuming "has a suffix" alone is
+  suffient protection. The uniform gold sampler can be redrawn with a fresh
+  `--seed` again (934 records, unchanged by today's zero-fix finding); the
+  novel sampler is still genuinely empty (0/0).
+
+  Prior state (2026-12-14, now superseded by the bullet above — kept as a
+  one-line pointer, full detail in that date's Log entry): generalized
+  gold_id 87's quote-opened finding to bare "Qonun"'s OTHER sentence-
+  initial-capitalization trigger (a plain period, not just a quote mark) —
+  split it into `RE_STOP_QONUN_BARE`, gated on "ushbu/mazkur/shu" /
+  "toʻgʻrisida(gi)" / direct attachment, same architecture as
+  `RE_STOP_KODEKSNING`. Measured corpus-wide: exactly 3 (row, field) pairs
+  change (gold_id 87 itself, +row 29750, +row 40079), zero regressions.
+  `gold_id` 87: `known_gap` → `correct`. Also fixed a second staleness bug
+  found while re-running `measure_extractor_recall.py` as the first post-fix
+  step: its own `cutoff` computation hand-enumerated the stop regexes and
+  had drifted out of sync with the new `RE_STOP_QONUN_BARE` gate (26 false
+  "real misses" until fixed). `score_gold.py`: 934/934, 0 drift, precision
+  99.8%/recall 99.2%. `link_edge` 10186→10197 (+11). `verify_transfer.py`:
+  56 checks; `citation_extractor.py` self-tests 79→83.
 
   Prior state (2026-12-11, now superseded by the bullet above — kept as a
   one-line pointer, full detail in that date's Log entry): picked up
@@ -2760,6 +2744,25 @@ paragraph here.
 ---
 
 ## Log
+
+### 2026-12-17 — Extractor rotation: audited `RE_STOP`'s five bare case-insensitive words (nizom/konstitutsiya/buyrug'i/buyrugi/reglament) for the same generic-noun ambiguity bare "Qonun" had — falsified the hypothesis (all 10 affected (row,field) pairs are cases where the current unconditional stop is already correct), shipped a permanent `verify_transfer.py` guard (59th check) rather than leaving the negative result a one-time diagnostic
+
+**Session start**: rotation order by last-touched date — Extractor 2026-12-14 (oldest of the three), Cleanup 2026-12-15, Data currency 2026-12-16 — so today is Extractor. `git status`/`git log origin/main..HEAD` clean, no stray unpushed commit either direction. Fresh container: `git lfs pull` (parquet/documents were stubs) then `pip install -r requirements.txt`, both worked first try. `python measure_extractor_recall.py` baseline: 0 real misses (article/chapter), confirming the corpus hadn't drifted since 2026-12-14.
+
+**Picked up the 2026-12-14 entry's own "Next" pointer**: that session's bare-"Qonun" fix only addressed ONE word's sentence-initial-capitalization ambiguity; it explicitly flagged `RE_STOP`'s case-insensitive group's other members — "Nizom"/"Konstitutsiya"/"Reglament" — as never re-audited the same way, at today's much larger post-WINDOW-cap-removal scan reach. Narrowed the real target first by re-reading `RE_STOP`'s own definition: of that group, `qonuni(ga/ning)`/`qonunning`/`kodeksi(ning)`/`farmoni(ning)`/`qarori(ning)` all require a genitive/possessive suffix — the suffixed-form shape already proven safe by the 2026-09-15 "qonunning" fix (a suffixed form only ever means "of a specific, already-named law", no generic-noun collision). Only five words in the group are truly BARE, with no suffix requirement and no `\b` boundary at all: `nizom`, `konstitutsiya`, `buyrugʻi`, `buyrugi`, `reglament` — these are the real candidates for bare-Qonun's shape.
+
+**Measured corpus-wide**, same method as every `RE_STOP` fix on this list: wrote a reusable script (`audit_restop_generic_nouns.py`, scratchpad) that builds a variant of `RE_STOP` with exactly one alternative removed, then diffs `extract()`'s real output old vs. new across all 10,348 candidate rows (the same `kodeks|\bfk\b` filter and per-field calling convention `build_links.py` itself uses), keyed by `(target_kind, article, struct_number, section_number, start, end)` so overlapping/duplicate citations can't hide a change. Result: `nizom` changes 4 (row, field) pairs (+11 citations would appear, -1 would disappear if unstopped), `konstitutsiya` changes 6 (+8/-3), `buyrugʻi`/`buyrugi`/`reglament` change **0 each** — a true, hand-confirmed zero (all three occur inside real anchor-window text corpus-wide; they simply never happen to precede a pending `RE_CLAUSE` match in the current corpus, unlike e.g. "yoʻriqnoma" which does).
+
+**Hand-read all 10 non-zero (row, field) pairs against the raw text — the hypothesis is falsified, in the OPPOSITE direction from bare-Qonun.** Every single change would be a regression if shipped, not a fix:
+
+- `konstitutsiya` (6/6): every citation that would newly appear is a **Constitution article number** (53, 55, 39, 73) that the extractor would silently relabel as a Civil Code article of the same number. Row 2329: `"...Konstitutsiyasining 55-moddasi, "Sudlar toʻgʻrisida"gi Qonunning 14-moddasi..."` — unstopped, "55-moddasi" gets attributed to the Code; it's actually Article 55 of the Constitution. Rows 7224/39909/1402/11208/8856 are all the same shape (one, row 8856, is literally a Constitutional Court ruling quoting Constitution articles 53/54/73 dozens of times). Unlike bare "Qonun", "Konstitutsiya" is never this corpus's ambiguous generic noun — it is always THE Constitution, one unambiguous, specific act — so there is no sentence-initial-capitalization false-stop to fix here at all; the unconditional stop is already exactly correct.
+- `nizom` (4/4): every change guards a genuinely DIFFERENT document's own numbering from leaking into the Code. Row 38838 (a government resolution approving an attached regulation): `"...qoʻshimchalarni mazkur Nizomning 20-27-moddalariga muvofiq..."` — "the aforementioned Nizom['s] articles 20-27", i.e. the regulation's OWN articles, not the Code's; unstopped, these get wrongly attributed to the Civil Code as articles 20-27. Row 40429: unstopped, the regulation's own "VI boʻlim" (Part VI) gets wrongly attributed as Civil Code Part VI (a real, distinct structural thing — the Code has exactly 6 Parts). Rows 38185/38184 (LexUZ "qarang" cross-reference commentary): `"...Fuqarolik kodeksining 53—56-moddalari va "Kredit uyushmalarini qayta tashkil etish va tugatish tartibi toʻgʻrisida"gi nizomning (...) III-boʻlimiga qarang"` — explicitly names a second, different, separately-titled regulation; unstopped, its own "III-boʻlimi" gets wrongly attributed to the Code too. None of the 10 is the bare-Qonun shape (a sentence-initial capital with nothing identifying after it) — every trigger genuinely names a specific document, either the citing act's own attached one or an explicitly different one, so `RE_STOP` correctly stops every time today.
+
+**Decision: no fix** — falsified the hypothesis that this group shares bare-Qonun's ambiguity; the design is already correct. Shipped a permanent `verify_transfer.py` guard (59th check, in the same AC7 section as the self-naming-alias and gold_id-87 guards) rather than leaving today's negative result a one-time diagnostic: for each of the five words, asserts the exact hand-verified `(row, field)` set that removing its stop power would change, so a future corpus update introducing a genuine instance of either shape (a real generic "nizom"/"konstitutsiya" usage, or a real citation hiding behind "reglament"/"buyrugʻi"/"buyrugi") can't go unnoticed. No `citation_extractor.py` change, no `build_links.py`/`build_okoz.py`/`build_llc.py` rerun, no `corpus.duckdb` rebuild — nothing to re-derive, since the extraction logic itself is unchanged.
+
+`score_gold.py`: **934/934 scored, 0 drift**, precision 3721/3729 (99.8%), recall 3721/3750 (99.2%) — byte-identical to the 2026-12-14 baseline, as expected for a pure measurement+guard session. `citation_extractor.py` self-tests: 83/83, unchanged. `test_transfer_e2e.py`: 14/14. `python verify_transfer.py`: **VERIFICATION PASSED — 59 checks** (58→59), ~20s runtime. Re-ran the four Cleanup static-analysis checks most relevant to the new code (`check_fstring_interp.py`, `check_sql_bindings.py`, `check_param_arity.py`, `check_regex_clones.py` — the new guard introduces no new named regex constant, so `check_regex_clones.py`'s pair list is unchanged) plus the remaining seven (`check_code_clones.py`, `check_constant_literals.py`, `check_dead_columns.py`, `check_dead_views.py`, `check_degenerate_raw_columns.py`, `check_enum_completeness.py`, `check_okoz_sphere_coverage.py`): all clean, every finding already documented in its own module docstring, nothing new.
+
+**Next Extractor rotation**: the bare-case-insensitive-word hypothesis is now fully closed (all 5 candidates measured, hand-verified, guarded). A fresh angle flagged but not yet tried: today only checked the group's truly bare words; its four suffixed-but-still-case-insensitive words (`qonunning`, `kodeksining`, `farmonining`, `qarorining`) have never been audited the same remove-and-diff way either — worth confirming "has a suffix" is actually sufficient protection rather than assumed. `gold_id` 370/863 remain open at single-occurrence scope. Gold sampler can be redrawn with a fresh `--seed` (934 records, unchanged); novel sampler still 0/0.
 
 ### 2026-12-16 — Data currency rotation: measured that 50/88 (56.8%) of the LLC dossier's `cites_cc_foundation` implementing acts are backed only by LexUZ's editorial cross-reference apparatus, never the act's own operative text — a real UI honesty gap, not a data bug; added `n_normative` to `llc_implementing_act`, surfaced it in `app_llc.py`, shipped two new `verify_transfer.py` AC7 guards (56→58)
 
