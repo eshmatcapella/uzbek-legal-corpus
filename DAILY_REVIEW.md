@@ -737,106 +737,133 @@ paragraph here.
   and closed; its `act.doc_number` side finding was likewise already
   closed by Cleanup's 2026-12-15 session, see Backlog history.)
 
-- **Cleanup rotation — current state: re-ran all fifteen repeatable checks as
-  baseline first (zero new findings, zero regressions vs. the 2026-12-12
-  baseline). Picked up the Backlog's own queued lead from 2026-12-13 (Data
-  currency rotation, found while auditing `repeal_clause`'s `date+fuzzy`
-  tier): `act.doc_number` is 0/24,267 populated corpus-wide — a genuine dead
-  raw column — and that entry's own suggested next move was "there may be a
-  small, closable class of 'raw column that's uniformly empty/placeholder
-  corpus-wide' findings worth sweeping in one pass rather than finding one at
-  a time," since `tsz_codes` (found 2026-12-12) is the same shape.
-  **Why this needed a NEW check, not a `check_dead_columns.py` fix**: that
-  check asks a CODE-level question (is a `corpus.duckdb` column ever
-  SELECTed by any `.py` file?) and is structurally blind to a column that
-  IS read by name in a real view but whose real-world values carry zero
-  information regardless — confirmed this is exactly `doc_number`'s shape by
-  grepping it: `build_corpus_db.py` loads it, `build_links.py`'s
-  `v_act_currency` view SELECTs it by name (`a.doc_number`), and
-  `test_transfer_e2e.py` names it in a schema assertion — three genuine
-  "read" hits, so `check_dead_columns.py` correctly never flagged it, even
-  though every single value is the empty string.
-  **Built `check_degenerate_raw_columns.py`** (the **sixteenth** Cleanup
-  check): reads `articles/train-00000-of-00001.parquet` directly (pyarrow,
-  no `corpus.duckdb` involved) and sweeps every string-like scalar and
-  `list<string>` column (excluding `doc_id`/`n_tokens`, not categorical by
-  intent) for two shapes — `fully_dead` (zero populated rows/elements
-  corpus-wide) and `uniform` (populated, but exactly one distinct real value
-  corpus-wide, carrying no information beyond "this column exists").
-  **Measured corpus-wide, all 54,173 rows / 24,267 acts**: **5 columns
-  flagged** — `doc_number` (fully_dead, the new finding this sweep was built
-  to catch); `tsz_codes` (uniform, `'1.'`, independently re-deriving the
-  identical fact `check_okoz_sphere_coverage.py` already found 2026-12-12 —
-  a cross-check the two scripts agree, not a second place maintaining its
-  own copy); `status` (uniform, `'in-force'` — already extensively
-  documented and worked around elsewhere, `v_act_currency`/`derived_status`
-  exists BECAUSE of this exact fact); `language` (uniform, `'uz'`) and
-  `script` (uniform, `'latin'`) — both expected, single-language/current-script
-  corpus by design, not a gap. Every other string-like/list column
-  (`id`, `act_group_id`, `doc_title`, `doc_type`, `doc_date`, `version_date`,
-  `part`, `chapter`, `article_number`, `article_title`, `article_text`,
-  `amendment_note`, `cross_references`, `source_url`, `quality_flag`,
-  `okoz_codes`) carries real variation, 0 false positives. **Not fixed**
-  (`doc_number`) — there is no real act-serial-number source anywhere in
-  this project to fill it from; the project owner's call, same "don't
-  invent what you don't have" boundary as the OKOZ sphere 20/21 gap and the
-  `llc_norm` validation hard constraint. Shipped as a permanent, repeatable
-  check with a `KNOWN` registry (not a one-time diagnostic): its own `main()`
-  fails loudly (non-zero exit) if a future flagged column isn't yet
-  explained in `KNOWN`/the module docstring, AND if a `KNOWN` entry stops
-  being flagged (the explanation going stale), so this can't silently drift
-  the way `gold_id` 87's own `notes` field did 2026-12-06 to 2026-12-11.
-  **Proved it first**: 22 mutation-test assertions (scratchpad, not
-  committed, same precedent as `check_okoz_sphere_coverage.py`'s own proof
-  pass) covering all-null, all-empty, mixed-with-one-real-value, and
-  genuine-variation scalar columns, the equivalent four cases for
-  `list<string>` columns, and an end-to-end `sweep()` run against a
-  synthetic parquet file with planted `fully_dead`/`uniform` columns
-  alongside a real-variation control and the excluded numeric columns —
-  all 22 pass. Separately exercised both guard branches of `main()` by
-  monkeypatching `KNOWN` empty (every real finding correctly reported
-  "NEW, not previously recorded," exit 1) and by injecting a fake stale
-  entry (correctly reported "no longer flagged... stale," exit 1).
-  **Caught a real bug in its own first draft**: `pyflakes`/`vulture` (re-run
-  as part of this rotation's own regression check) flagged an unused
-  `n_empty` local in `scalar_degeneracy()` — computed, never used — removed;
-  re-ran both clean. `check_code_clones.py` (still the same 6 pairs — no
-  function in the new file clones an existing one) and
-  `check_regex_clones.py` (0 new pairs — the new file uses no regexes at
-  all) re-run with no new finding. `bandit` unchanged (65 `B608`/3 `B311`/1
-  `B110` — the new file touches no SQL and no `random`). No
-  `build_links.py`/`build_okoz.py` change, no `corpus.duckdb` rebuild — only
-  a new standalone check script and this file changed. `verify_transfer.py`:
-  **VERIFICATION PASSED**, 56 checks (unchanged); `test_transfer_e2e.py`
-  14/14. Last touched 2026-12-15.** See Log, 2026-12-15, for the full trace.
+- **Cleanup rotation — current state: re-ran all sixteen repeatable checks as
+  baseline first (zero new findings, zero regressions vs. the 2026-12-15
+  baseline). Looked at (but did not pursue) the queued fresh angle — pointing
+  the OKOZ-markdown-coverage technique at `structure/civil_code_structure.md`
+  — reasoning it through first rather than running it blind: that file's
+  article-range coverage is already proven exhaustively by construction
+  (`structure_parser.validate()`'s own gap/overlap check) AND by
+  `verify_transfer.py`'s AC4 block (every `norm_unit` attached to a node,
+  every article falls inside its node's range, unit counts sum to the raw
+  row count) — unlike the OKOZ sphere gap, which was invisible precisely
+  because nothing already cross-checked the markdown against the raw
+  corpus's own values. Concluded this angle would most likely reconfirm an
+  already-guaranteed fact rather than find anything, and picked a different
+  angle instead (see below); left the reasoning here rather than silently
+  dropping the pointer.
+  **Found something to pursue while cold-starting**: this session's own
+  `git lfs pull` (standard step 0) pulled TWO parquets, not one —
+  `articles/train-00000-of-00001.parquet` (the raw layer, 163MB) and
+  `documents/train-00000-of-00001.parquet` (157MB) — but `grep -rn
+  'documents/train' *.py` found it read by zero `.py` files anywhere in this
+  project. The 2026-12-08 Cleanup entry had claimed "there is no
+  `documents/` directory in this repo (checked)" — wrong; corrected in place
+  above (append-only, same precedent as the `gold_id` 87 notes-field fix).
+  `documents/` turns out to be the HF dataset's own second config (confirmed
+  against `README.md`'s own documented schema): one row per act — `doc_id`,
+  `doc_title`, `doc_type`, `version_date`, `article_count`, `full_text` — 24,267
+  rows, matching `act` exactly. Never loaded into `corpus.duckdb`, never
+  read by any pipeline script — a genuinely unused but real, git-tracked
+  asset, not a phantom.
+  **Measured what `full_text` actually is**: byte-identical to this
+  project's own `build_links.py::text_by_doc` (string_agg of `article_text`
+  only, ordered by `file_row_number`) for all 23,306 single-row acts;
+  genuinely different for every single one of the 961 multi-article acts —
+  not a bug in either source, `full_text` is `article_title + "\n" +
+  article_text` per article, confirmed by direct inspection. This makes
+  `documents/` a previously-untapped INDEPENDENT ground truth for whether
+  `text_by_doc`'s own deliberate exclusion of `article_title` (a choice,
+  not an oversight — see that line's own comment) ever actually matters.
+  **It does, in one direction nobody had checked.** The 2026-10-08 audit
+  (see Backlog) already established that `cc_blocks()`'s block-granularity
+  never affects which ACT `date+cc-clause-match` resolves to (host article
+  == target article for all 478 rows, so block-level article discrimination
+  is never load-bearing for precision) — but never asked the inverse: is
+  today's coarse, title-excluded splitting load-bearing for RECALL? Re-ran
+  `cc_clause_candidates()` for all 478 live `date+cc-clause-match` rows
+  twice — once exactly as `text_by_doc` builds it today, once with
+  `article_title` folded in the way `documents/`'s `full_text` does.
+  **44/478 (9.2%) rows, across exactly 5 distinct amending acts
+  (-7389404, -6809366, -5388561, -3689258, -43183), lose their candidate
+  entirely under the title-inclusive reconstruction** — folding titles in
+  gives `cc_blocks()` more "`<N>-modda.`" markers to split on (a heading
+  that today only survives in `article_title`, stripped from `article_text`
+  before `text_by_doc` ever sees it), which separates an item's own modda
+  reference from a neighboring item's explicit "Fuqarolik kodeksi" mention
+  that today's coarser merged block still lets it borrow. Hand-verified one
+  case directly: doc -6809366, 2024-02-21 (event_id 24) — row 4601's own
+  text ("261-modda. Jismoniy shaxsning toʻlovga qobiliyatsizligi", Article
+  26-1) never names the Civil Code itself; the explicit "Fuqarolik kodeksi"
+  mention two rows later (row 4599) is what today's single merged block
+  supplies, and -6809366 is independently confirmed the correct act (its
+  own EN cross-check already exists — see `verify_transfer.py`'s
+  `suspect_version_drift` Article 26-super-1 reconciliation note). So
+  title-exclusion in `text_by_doc` is not an oversight, it is LOAD-BEARING
+  for exactly these 44 rows today — not wrong, but fragile against a very
+  plausible future "fix": reaching for `documents/`'s `full_text` as a
+  seemingly-more-complete replacement, or adding `article_title` to
+  `text_by_doc` thinking it closes a completeness gap. Either would
+  silently regress 44 rows from fully-corroborated to `unresolved` with no
+  exception and no visible error.
+  **Shipped**: a comment at `text_by_doc`'s own definition in
+  `build_links.py` naming the risk before anyone touches the formula, plus a
+  new permanent `verify_transfer.py` AC7 guard (**60th check**) that
+  re-derives both reconstructions on every run and asserts the exact,
+  hand-verified set of 44 `KNOWN_TITLE_FRAGILE_EVENTS` event_ids — so a
+  change in either direction (the set shrinking, meaning the dependency
+  resolved itself some other way, or growing, meaning something regressed
+  silently) gets a human's attention instead of drifting the way
+  `documents/`'s own existence just did for 10 days. No `build_links.py`
+  behavior change (nothing is wrong today), no `corpus.duckdb` rebuild — the
+  44 live resolutions are untouched. `check_regex_clones.py`: 1 new
+  IDENTICAL pair (`build_links.py:re_own_modda_marker` <->
+  `verify_transfer.py:re_own_modda_marker_`), same deliberate-duplicate-
+  for-independent-verification precedent as the existing `re_clause_`/
+  `re_item_`/`re_qism_single_` copies; `check_code_clones.py`: 1 new pair
+  (`build_links.py:cc_blocks()` <-> `verify_transfer.py:cc_blocks_()`,
+  0.764, same precedent). `check_fstring_interp.py`: 66 calls (2 new,
+  `{raw}`-only, verified-constant), 0 new finding; `check_sql_bindings.py`:
+  127 queries, clean; `check_param_arity.py`: 215 calls, clean. `bandit`:
+  68 `B608` (+3, the new f-string SQL plus one pre-existing recount)/3
+  `B311`/1 `B110` — same already-audited pattern, nothing new. `pyflakes`/
+  `vulture` clean on both touched files. `verify_transfer.py`:
+  **VERIFICATION PASSED**, 60 checks (one new, ~25s runtime, up from ~20s);
+  `test_transfer_e2e.py` 14/14. Fresh container this session: `git lfs
+  pull` + `pip install -r requirements.txt` with no surprises. Last touched
+  2026-12-18.** See Log, 2026-12-18, for the full trace.
 
-  **Next Cleanup rotation**: re-run all sixteen checks. No residual from
-  this thread — `doc_number`'s dead-column finding and the `tsz_codes`/
-  `status`/`language`/`script` cross-checks are all recorded in
-  `check_degenerate_raw_columns.py`'s own `KNOWN` registry and module
-  docstring; a future corpus update changing any of their real values will
-  surface loudly (non-zero exit) rather than silently. The two 2026-12-02
+  **Next Cleanup rotation**: re-run all sixteen standalone checks plus
+  `verify_transfer.py`'s now-60 inline checks. No residual from today's own
+  thread — the 44-event fragility is permanently guarded and the
+  `documents/` false-claim is corrected. The `structure/
+  civil_code_structure.md` coverage angle this entry looked at and declined
+  (see above) is now settled — don't re-propose it without a NEW reason
+  AC4's existing checks wouldn't already catch. The two 2026-12-02
   `RE_SECTION_LIST`/`RE_ROMAN_CHAPTER` gaps (see Backlog) remain open at
-  their own documented zero-impact scope. A fresh angle not yet tried,
-  carried forward unchanged from 2026-12-12 (today's own session picked the
-  OTHER queued Cleanup lead instead — the raw-column-degeneracy sweep — not
-  this one): the same markdown-vs-raw-corpus technique
-  `check_okoz_sphere_coverage.py` proved out on `okoz_classifier.md` could be
-  pointed at `structure/civil_code_structure.md` next — e.g. does the
-  Special Part (`-180552`, articles 386-1199, currently parsed structurally
-  by `structure_parser.py` too) have any analogous coverage question against
-  a raw signal, the way the General Part's OKOZ sphere set did. Also worth
-  a look, not urgent: `DAILY_REVIEW.md` itself is back up to ~1MB/12,800+
-  lines (the 2026-10-19 trim brought it to 534KB/8,014 lines before growing
-  again) — this session compressed only its own Cleanup bullet's prior-state
-  paragraph on the way past, per that trim's own stated convention
-  ("don't also keep growing a paragraph here... fold outcome into Backlog or
-  just let the Log entry be the permanent record"); the Extractor/Data
-  currency sections have each kept growing full "Prior state" paragraphs
-  since, not just one-line pointers — a deliberate second trim pass (not
-  attempted today, outside this session's own scope) would be a legitimate,
-  well-scoped future Cleanup item if the file's size ever becomes a real
-  problem rather than a cosmetic one.
+  their own documented zero-impact scope. A fresh angle not yet tried: now
+  that `documents/`'s `full_text` is known to be title-inclusive and
+  byte-verified against `text_by_doc` for every single-row act, is there
+  anything else in it worth mining precisely BECAUSE it's independent of
+  this project's own per-article scrape — e.g. as a second, wholly separate
+  corroboration source for `repeal_clause`/`article_amendment` resolutions
+  beyond the project's own `RE_CLAUSE`/`_expand` reuse (which shares code
+  with the thing being checked, unlike `documents/`, which shares nothing).
+  Not scoped today. Also still open, not urgent (and getting less urgent to
+  ignore): `DAILY_REVIEW.md` itself is now ~1MB+/13,000+ lines, having grown
+  again since 2026-10-19's trim (534KB/8,014 lines) — today's entry adds to
+  that rather than shrinking it, same choice 2026-12-15 made for the same
+  reason (today's own finding was worth more than the trim); a deliberate
+  second trim pass remains a legitimate, well-scoped future Cleanup item
+  whenever a session has no higher-value thread to pick up instead.
+
+  Prior state (2026-12-15, now superseded by the bullet above — kept as a
+  one-line pointer, full detail in that date's Log entry): built
+  `check_degenerate_raw_columns.py` (16th check), sweeping the raw parquet
+  for columns that are uniformly empty or a single placeholder value
+  corpus-wide — closed the queued `act.doc_number` backlog item (0/24,267
+  populated, genuinely dead) and independently cross-confirmed `tsz_codes`/
+  `status`/`language`/`script` as the same shape, zero regressions.
 
   Prior state (2026-12-12, now superseded by the bullet above — kept as a
   one-line pointer, full detail in that date's Log entry): built
@@ -2339,6 +2366,44 @@ paragraph here.
   just worth a second look if a future session wants to push further.
 
 ### Cleanup
+- ~~**`documents/train-00000-of-00001.parquet` exists, is pulled by every
+  session's own `git lfs pull`, and is read by zero `.py` files.**~~ **Found
+  and resolved (as "intentionally unused, now independently useful")
+  2026-12-18.** A prior Cleanup entry (2026-12-08) had claimed outright
+  "there is no `documents/` directory in this repo" — wrong, corrected in
+  place in Active threads and above its own original paragraph. It's the HF
+  dataset's own second config (one row per act, `full_text` = title+body
+  concatenation, 24,267 rows). Mined it for one concrete use this session —
+  an independent ground truth for `build_links.py::text_by_doc`'s own title-
+  exclusion choice, which turned out to be load-bearing for 44 rows (see the
+  `date+cc-clause-match` entry just below) — but that's one use, not
+  exhaustive. Not itself a bug (nothing requires every raw asset to be read;
+  `articles/train-...parquet` is the layer this whole pipeline is built on,
+  and `documents/` is a legitimate, documented alternative granularity of
+  the exact same underlying scrape, not a different or newer dataset). Worth
+  returning to if a future session wants a corroboration source that shares
+  no code with the thing being checked — see Active threads' own "Next
+  Cleanup rotation" pointer.
+- **`date+cc-clause-match`'s coarse, title-excluded block splitting is
+  LOAD-BEARING for 44/478 (9.2%) of its own resolutions, across 5 distinct
+  amending acts (-7389404, -6809366, -5388561, -3689258, -43183).** Found
+  2026-12-18 via the `documents/` finding above. The 2026-10-08 audit (see
+  the entry two below) already proved block granularity never changes WHICH
+  act this tier resolves to (host==target article, always); this is the
+  inverse fact that audit never asked — removing today's title-exclusion
+  (e.g. by reaching for `documents/`'s own title-inclusive `full_text`, or
+  "fixing" `text_by_doc` to add `article_title`) would make `cc_blocks()`
+  split 5 of these omnibus acts into finer blocks, separating an item's own
+  modda reference from a neighboring item's explicit "Fuqarolik kodeksi"
+  mention that today's coarser block still lets it borrow — silently
+  dropping all 44 rows' resolutions to `unresolved`. Not a bug: all 44 are
+  today's correct, already-shipped resolutions (unaffected by this finding).
+  Guarded, not fixed (there is nothing to fix — the current behavior is the
+  one that works): a code comment at `text_by_doc`'s own definition in
+  `build_links.py`, and a permanent `verify_transfer.py` AC7 guard (60th
+  check, `KNOWN_TITLE_FRAGILE_EVENTS`) that re-derives both reconstructions
+  every run and asserts the exact 44-event set. See Active threads (Cleanup
+  rotation) and Log, 2026-12-18, for the full trace.
 - ~~**`act.doc_number` is 0/24,267 populated corpus-wide — a fully dead raw
   column.**~~ **Fixed (shipped as a permanent check) 2026-12-15.** Found
   2026-12-13 (Data currency rotation) while looking for an independent
@@ -2745,6 +2810,28 @@ paragraph here.
 
 ## Log
 
+### 2026-12-18 — Cleanup rotation: discovered the unused `documents/` parquet (and corrected a prior session's false claim that it doesn't exist), used it as an independent ground truth to find that `date+cc-clause-match`'s title-exclusion is load-bearing for 44/478 rows — not a bug, but shipped a permanent guard (60th check) against "fixing" it
+
+**Session start**: rotation order by last-touched date — Extractor 2026-12-17 (most recent), Data currency 2026-12-16, Cleanup 2026-12-15 (oldest of the three) — so today is Cleanup. `git status` clean, `HEAD` matched `origin/main`. Fresh container: `git lfs pull` (both `articles/` and `documents/` were 134-byte stubs) then `pip install -r requirements.txt`, no surprises. `python verify_transfer.py` baseline: 59 checks, VERIFICATION PASSED — confirmed clean before touching anything.
+
+**Read DAILY_REVIEW.md's Active threads and Backlog for Cleanup first**, per the file's own convention. The queued "Next Cleanup rotation" angle (apply the OKOZ-markdown-coverage technique to `structure/civil_code_structure.md`) looked, on inspection, unlikely to find anything: unlike the OKOZ sphere gap (invisible because nothing cross-checked the markdown against real corpus values), `structure_parser.py`'s own `validate()` already proves the markdown's article ranges are contiguous/gap-free by construction, and `verify_transfer.py`'s AC4 block already cross-checks every `norm_unit` against those ranges and sums `n_units` against the raw row count — the coverage question this angle would ask is already answered, tightly, every run. Documented that reasoning in Active threads rather than running the angle blind, and looked for a different one.
+
+**Found one while still cold-starting**: this session's own `git lfs pull` step (the one every session runs) pulled *two* parquets — `articles/train-00000-of-00001.parquet` (163MB, the layer this whole pipeline is built on) and `documents/train-00000-of-00001.parquet` (157MB). `grep -rn "documents/train" *.py` returned nothing — no pipeline script reads it. Checked this file's own history for whether that was already known: a 2026-12-08 Cleanup entry had explicitly claimed "There is no `documents/` directory in this repo (checked)" — flatly wrong (the directory demonstrably exists, is git-tracked, and was pulled by that same 2026-12-08 session's own cold-start step, going by every other session's log including yesterday's). Corrected in place (Active threads, append-only, same precedent as the `gold_id` 87 notes-field fix) rather than silently working around it.
+
+**What `documents/` actually is**: cross-checked against `README.md`'s own documented schema — the HF dataset's second config, one row per act (`doc_id`, `act_group_id`, `doc_title`, `doc_type`, `language`, `script`, `version_date`, `article_count`, `full_text`), 24,267 rows, matching `act` exactly. `README.md` states `full_text` is "articles concatenated in order" but doesn't say whether titles are included. Measured directly: reconstructed a `text_by_doc`-equivalent from `articles/train-...parquet` (string_agg of `article_text` only, ordered by `file_row_number` — exactly `build_links.py`'s own formula) and diffed it against `documents/`'s `full_text` for all 24,267 doc_ids. **23,306/23,306 single-row acts byte-identical** (title can't matter when there's only one article_text to concatenate); **961/961 multi-article acts genuinely different** — inspected one directly (doc -7864303): `full_text` is `article_title + "\n" + article_text` per article, `text_by_doc` is `article_text` alone. Not a bug in either source — `documents/`'s own README-documented purpose is "full context," `build_links.py`'s is matching article bodies — but it makes `documents/` a previously-untapped INDEPENDENT corroboration source for whether that choice (title-exclusion) ever actually matters, which nobody had asked.
+
+**It does, in a direction the existing 2026-10-08 audit never checked.** That audit (Backlog, Cleanup) measured whether `cc_blocks()`'s block granularity could pick the WRONG amending act for `date+cc-clause-match` (the dominant article_amendment tier, 478 rows) — concluding no, because `host_article_number == target_article_number` held for all 478 rows, so the tier never needs article-level discrimination inside a block, only correct act identification. It never asked the inverse: does today's title-EXCLUDED (coarser) block splitting matter for RECALL — would a title-inclusive reconstruction (exactly what `documents/`'s `full_text` is) ever make a currently-correct resolution disappear?
+
+Re-implemented `cc_clause_candidates()`/`cc_blocks()` independently in a scratchpad script (reading `build_links.py`'s own source to copy the exact regexes/logic, not reusing its internals — `main()` has side effects) and re-derived candidates for all 478 live `date+cc-clause-match` rows twice: once with `text_by_doc` exactly as built today (`article_text` only), once with `article_title` folded in the way `full_text` does. **44/478 (9.2%) rows — across exactly 5 distinct amending acts (-7389404, -6809366, -5388561, -3689258, -43183) — lose their candidate entirely (1 → 0) under the title-inclusive reconstruction.** Mechanism, confirmed by hand on doc -6809366 (2024-02-21, event_id 24, target article 26-1): with titles folded in, `cc_blocks()` finds more `"<N>-modda."` markers (since this doc's own markers live only in `article_title`, stripped from `article_text` before `text_by_doc` ever sees it) and splits the 11-row omnibus act into one block per row instead of one giant merged block. Row 4601 ("261-modda. Jismoniy shaxsning toʻlovga qobiliyatsizligi," Article 26-1 itself) never names "Fuqarolik kodeksi" anywhere in its own text; the explicit mention lives two rows earlier (4599, a different item in the same consequential-amendments run) and only reaches row 4601 today because the whole act collapses into one block. Distinguished this from the already-known, already-accepted 2026-10-08 "13/58 docs, zero body markers, whole-doc-as-one-block" class: only 2 of my 5 docs (-7389404, -43183) are in that 13-doc list; the other 3 (-6809366, -5388561, -3689258) already split into *multiple* blocks under body-only text — just coarser ones than a title-informed split would produce. A genuinely distinct variant of the same underlying phenomenon, not a re-discovery.
+
+**Not a bug** — all 44 are today's real, already-shipped, correct resolutions (the 2026-10-08 audit's "every candidate case checked" blanket verification already covers them; this finding doesn't reopen that). But title-exclusion in `text_by_doc` turns out to be load-bearing, not merely stylistic, for these 44 — and the single most natural-looking "improvement" a future session could make (having just found `documents/` the way this one did) is exactly the change that would silently break them, with no exception and no visible error, just 44 rows quietly dropping out of the dominant tier.
+
+**Shipped**: (1) a comment at `text_by_doc`'s own definition in `build_links.py` naming this risk and pointing at the guard, so a session reading that file directly — not just `verify_transfer.py` — sees the warning before changing the formula; (2) a new permanent `verify_transfer.py` AC7 check (**60th check**), placed right after the existing weak-tier-resolution audit: re-derives both text reconstructions and both candidate sets on every run (~3.5s added) and asserts the exact, hand-verified `KNOWN_TITLE_FRAGILE_EVENTS` set of 44 event_ids — a change in either direction (shrinking, meaning the dependency resolved itself some other way; growing, meaning something regressed) gets a human's attention instead of drifting silently the way `documents/`'s own existence just did for 10 days. First draft's hardcoded `KNOWN_TITLE_FRAGILE_EVENTS` set was itself wrong (30 events, truncated from an earlier scratchpad script's `print(changed[:30])` debug slice) — the check's own first run caught it immediately (`VERIFICATION FAILED`, printing the true 44-event diff), corrected before shipping; a useful reminder that the check proving itself against the live pipeline is not optional even for a "just assert what I already measured" guard.
+
+No `build_links.py` behavior change (only a comment), no `build_okoz.py` change, no `corpus.duckdb` rebuild — the 44 live resolutions are byte-identical before/after. `check_regex_clones.py`: 1 new IDENTICAL pair (`build_links.py:re_own_modda_marker` <-> `verify_transfer.py:re_own_modda_marker_`), same deliberate-independent-verification-copy precedent as the file's existing `re_clause_`/`re_item_`/`re_qism_single_` trio. `check_code_clones.py`: 1 new pair (`build_links.py:cc_blocks()` <-> `verify_transfer.py:cc_blocks_()`, 0.764), same precedent. `check_fstring_interp.py`: 66 calls (2 new, `{raw}`-only, verified-constant), 0 new finding. `check_sql_bindings.py`: 127 queries, clean. `check_param_arity.py`: 215 calls, clean. `check_constant_literals.py`, `check_dead_columns.py`, `check_dead_views.py`, `check_degenerate_raw_columns.py`, `check_okoz_sphere_coverage.py`, `check_enum_completeness.py`: all re-run, identical findings to the 2026-12-15/16/17 baselines, zero regressions. `pyflakes`/`vulture` clean on both touched files. `bandit`: 68 `B608` (+3 from the new f-string SQL, same already-audited `{raw}`-only pattern)/3 `B311`/1 `B110` — nothing new in kind. `verify_transfer.py`: **VERIFICATION PASSED**, 60 checks (one new, ~25s runtime, up from ~20s/59); `test_transfer_e2e.py` 14/14.
+
+**Decision**: not fixed (nothing is broken), guarded (permanently, both in prose and in code). Updated Backlog with two entries (the `documents/` asset itself, marked resolved/understood rather than left dangling; the 44-event fragility, marked guarded) and Active threads' Cleanup bullet. Did not pursue the file-size concern the 2026-12-15 entry flagged (`DAILY_REVIEW.md` now ~1MB+/13,000+ lines and still growing, including from today's own entry) — today's finding was worth the added weight; left as an explicit, still-open "Next Cleanup rotation" item, same choice 2026-12-15 made for the same reason.
+
 ### 2026-12-17 — Extractor rotation: audited `RE_STOP`'s five bare case-insensitive words (nizom/konstitutsiya/buyrug'i/buyrugi/reglament) for the same generic-noun ambiguity bare "Qonun" had — falsified the hypothesis (all 10 affected (row,field) pairs are cases where the current unconditional stop is already correct), shipped a permanent `verify_transfer.py` guard (59th check) rather than leaving the negative result a one-time diagnostic
 
 **Session start**: rotation order by last-touched date — Extractor 2026-12-14 (oldest of the three), Cleanup 2026-12-15, Data currency 2026-12-16 — so today is Extractor. `git status`/`git log origin/main..HEAD` clean, no stray unpushed commit either direction. Fresh container: `git lfs pull` (parquet/documents were stubs) then `pip install -r requirements.txt`, both worked first try. `python measure_extractor_recall.py` baseline: 0 real misses (article/chapter), confirming the corpus hadn't drifted since 2026-12-14.
@@ -2883,8 +2970,19 @@ at the *markdown source* (`documents/`) or the parquet's own `okoz`/
 territory, not yet scoped." There is no `documents/` directory in this
 repo (checked); the real markdown sources are `structure/
 civil_code_structure.md` (parsed by `structure_parser.py`) and `okoz/
-okoz_classifier.md` (parsed by `okoz_parser.py`). Scoped the angle onto the
-latter: does the owner-supplied OKOZ classifier markdown actually document
+okoz_classifier.md` (parsed by `okoz_parser.py`). **Correction, 2026-12-18
+(Cleanup rotation): this was wrong.** `documents/train-00000-of-00001.parquet`
+does exist (24,267 rows, the HF dataset's own second config — one row per
+act, `full_text` = article concatenation) and was pulled by this same
+session's own `git lfs pull` step, both then and now; it's just never read
+by any `.py` file, which is presumably what this entry's own "checked"
+actually verified and then mis-described as the directory not existing.
+Not chasing why — the 50-commit `clone_depth` default means this clone's
+own git history doesn't reach far enough back to show whether the 2026-12-08
+container's checkout genuinely differed. Left uncorrected for 10 days
+because nothing depended on it being right until today, when it became the
+whole premise of a Cleanup finding — see this date's own Log entry. Scoped
+the angle onto the latter: does the owner-supplied OKOZ classifier markdown actually document
 every OKOZ sphere the raw corpus itself uses?
 
 **Why this specific gap is invisible to every existing check**: `check_

@@ -935,6 +935,18 @@ def main() -> int:
     # directly (ordered by file_row_number, i.e. document/page order) instead
     # of going through src_provision fixes this without changing the matching
     # logic at all — see DAILY_REVIEW.md for the full measurement.
+    #
+    # DO NOT fold `article_title` into this (e.g. by reaching for the HF
+    # dataset's own `documents/` config, whose `full_text` field IS
+    # title+body — see Cleanup rotation, 2026-12-18). Measured: doing so
+    # would silently regress 44 currently-correct `date+cc-clause-match`
+    # rows (5 distinct acts, this doc -6809366 among them) from fully
+    # corroborated to `unresolved` — folding titles in makes cc_blocks()
+    # split some omnibus acts into finer blocks, which separates an item's
+    # own modda reference from a neighboring item's explicit "Fuqarolik
+    # kodeksi" mention that today's coarser, title-excluded block still lets
+    # it borrow. Guarded permanently in verify_transfer.py's AC7 section
+    # (KNOWN_TITLE_FRAGILE_EVENTS) — see that check before changing this.
     text_by_doc: dict[int, str] = {
         d_id: text or "" for d_id, text in con.execute(f"""
             SELECT cr.doc_id, string_agg(p.article_text, ' ' ORDER BY p.file_row_number)

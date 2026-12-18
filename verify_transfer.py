@@ -810,6 +810,138 @@ def main() -> int:
               "documented raw-scrape-gap doc",
               f"{len(uncorroborated)} unexplained: {uncorroborated}" if uncorroborated else "")
 
+        # Is `text_by_doc`'s own exclusion of `article_title` (string_agg over
+        # `article_text` only) actually load-bearing for `date+cc-clause-match`
+        # (the dominant tier, 478 rows)? The 2026-10-08 audit above asked
+        # whether cc_blocks()'s coarse-vs-fine split could pick the WRONG act
+        # (no: host_article_number == target_article_number held for all 478
+        # rows, so block-level article discrimination was never load-bearing
+        # for precision) — it never asked the inverse question: is today's
+        # coarse, title-EXCLUDED split load-bearing for RECALL, i.e. would a
+        # title-INCLUSIVE reconstruction ever make a currently-correct
+        # resolution disappear? Found 2026-12-18 (Cleanup rotation), prompted
+        # by discovering this repo also carries the HF dataset's second
+        # config, `documents/train-00000-of-00001.parquet` (one row per act,
+        # 24,267 rows, `full_text` = article_title + "\n" + article_text per
+        # article) — present in git/LFS and pulled by every session's own
+        # `git lfs pull` step, but never read by any `.py` file here (a prior
+        # Cleanup entry, 2026-12-08, claimed outright "there is no documents/
+        # directory in this repo" — wrong; filed as a correction to Backlog).
+        # Confirmed its `full_text` construction empirically: byte-identical
+        # to this project's own article_text-only `text_by_doc` for all
+        # 23,306 single-row acts (where title can't matter), genuinely
+        # different for every one of the 961 multi-article acts (title
+        # inclusion, not a bug in either source).
+        # Re-derived cc_clause_candidates() for all 478 live
+        # date+cc-clause-match rows twice — once exactly as `text_by_doc` is
+        # built today (article_text only), once with article_title folded in
+        # the way `documents`'s own full_text does. **44/478 (9.2%) rows,
+        # across exactly 5 distinct amending acts, LOSE their candidate
+        # entirely under the title-inclusive reconstruction.** Not because
+        # today's resolution is wrong (unaffected; still covered by the
+        # 2026-10-08 "host==target, every candidate case checked" audit
+        # above) — folding titles in makes cc_blocks() split some omnibus
+        # acts into MORE, NARROWER blocks (a "<N>-modda." heading that today
+        # only survives in article_title, stripped from article_text before
+        # `text_by_doc` ever sees it, now becomes a real block boundary),
+        # separating an item's own modda reference from a neighboring item's
+        # explicit "Fuqarolik kodeksi" mention that today's coarser block
+        # still lets it borrow. Hand-verified directly: doc -6809366
+        # (2024-02-21, event_id 24) — row 4601's own text ("261-modda.
+        # Jismoniy shaxsning toʻlovga qobiliyatsizligi", Article 26-1) never
+        # names the Civil Code itself; the explicit "Fuqarolik kodeksi"
+        # mention two rows later (row 4599) is what today's single merged
+        # block supplies. So title-exclusion in `text_by_doc` is not an
+        # oversight — it is LOAD-BEARING for exactly these 44 rows today.
+        # Guards against two futures a session could walk into without
+        # reading this far: (1) reaching for `documents/`'s own full_text as
+        # a seemingly-more-complete replacement for `text_by_doc`, or (2)
+        # "fixing" `text_by_doc` to include `article_title` thinking it closes
+        # a completeness gap — either would silently regress these 44 rows
+        # from a fully-corroborated tier to `unresolved`, with no exception
+        # and no visible error. Asserts the known set so a change in either
+        # direction (fewer or more affected rows) gets a human's attention
+        # instead of drifting unnoticed the way the `documents/` directory's
+        # own existence just did for 10 days (2026-12-08 to today).
+        re_civil_title_ = re.compile(r"fuqarolik kodeks", re.IGNORECASE)
+        re_own_modda_marker_ = re.compile(r"(?<![-\d])(\d{1,3})\s*-\s*modda\.\s")
+        by_date_ : dict[str, list[int]] = {}
+        for d_id, d_date in con.execute("SELECT doc_id, doc_date FROM act").fetchall():
+            if d_date:
+                by_date_.setdefault(str(d_date)[:10], []).append(d_id)
+        body_text_ = {
+            d_id: text or "" for d_id, text in con.execute(f"""
+                SELECT doc_id, string_agg(article_text, ' ' ORDER BY file_row_number)
+                FROM {raw} GROUP BY doc_id
+            """).fetchall()
+        }
+        titled_text_ = {
+            d_id: text or "" for d_id, text in con.execute(f"""
+                SELECT doc_id, string_agg(
+                    CASE WHEN article_title IS NOT NULL AND article_title != ''
+                         THEN article_title || chr(10) || article_text
+                         ELSE article_text END,
+                    ' ' ORDER BY file_row_number)
+                FROM {raw} GROUP BY doc_id
+            """).fetchall()
+        }
+
+        def cc_blocks_(doc_id: int, text_map: dict[int, str], cache: dict) -> list[str]:
+            if doc_id not in cache:
+                text = text_map.get(doc_id, "")
+                marks = list(re_own_modda_marker_.finditer(text))
+                if not marks:
+                    cache[doc_id] = [text]
+                else:
+                    cache[doc_id] = [
+                        text[m.start(): marks[i + 1].start() if i + 1 < len(marks) else len(text)]
+                        for i, m in enumerate(marks)
+                    ]
+            return cache[doc_id]
+
+        def cc_candidates_(iso: str, article: str, text_map: dict[int, str], cache: dict) -> set[int]:
+            out = set()
+            for d_id in by_date_.get(iso, []):
+                for block in cc_blocks_(d_id, text_map, cache):
+                    if re_civil_title_.search(block) and re.search(
+                            rf"\b{re.escape(article)}\s*-\s*modda", block):
+                        out.add(d_id)
+                        break
+            return out
+
+        KNOWN_TITLE_FRAGILE_EVENTS = {
+            24, 34, 35, 36, 37, 38, 44, 49, 50, 51, 70, 76, 78, 85, 90, 98, 122, 127, 137,
+            140, 147, 167, 178, 181, 186, 187, 203, 220, 229, 253, 271, 358, 368, 467, 478,
+            482, 483, 484, 490, 499, 512, 515, 587, 588,
+        }
+        body_cache_: dict = {}
+        titled_cache_: dict = {}
+        cc_rows_ = con.execute("""
+            SELECT event_id, amend_date, host_article_number, target_article_number,
+                   amending_doc_id
+            FROM article_amendment WHERE match_method = 'date+cc-clause-match'
+        """).fetchall()
+        title_fragile = []
+        for event_id, amend_date, host_art, target_art, amending_doc_id in cc_rows_:
+            article = target_art if target_art else host_art
+            if not amend_date or not article:
+                continue
+            body_cands = cc_candidates_(amend_date, article, body_text_, body_cache_)
+            titled_cands = cc_candidates_(amend_date, article, titled_text_, titled_cache_)
+            if body_cands == {amending_doc_id} and titled_cands != body_cands:
+                title_fragile.append(event_id)
+        title_fragile_set = set(title_fragile)
+        check(title_fragile_set == KNOWN_TITLE_FRAGILE_EVENTS,
+              "the exact, hand-verified set of date+cc-clause-match rows whose "
+              "candidate would disappear under a title-inclusive text_by_doc "
+              "is unchanged",
+              "" if title_fragile_set == KNOWN_TITLE_FRAGILE_EVENTS else
+              f"now {sorted(title_fragile_set)}, was {sorted(KNOWN_TITLE_FRAGILE_EVENTS)} "
+              f"(+{sorted(title_fragile_set - KNOWN_TITLE_FRAGILE_EVENTS)} "
+              f"-{sorted(KNOWN_TITLE_FRAGILE_EVENTS - title_fragile_set)})")
+        log(f"  [INFO] {len(title_fragile_set)}/{len(cc_rows_)} date+cc-clause-match rows "
+            f"depend on text_by_doc excluding article_title")
+
         # RE_SHORT_OTHER_CODE (added 2026-12-06) guards exactly four self-
         # defined 2-letter short code aliases that can precede a modda/bob
         # clause inside an FK/CC anchor window without RE_STOP catching them
