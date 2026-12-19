@@ -1402,6 +1402,60 @@ def main() -> int:
         log(f"  [INFO] {n_ed_only} of the cites_cc_foundation implementing acts are "
             f"backed only by LexUZ's editorial cross_references apparatus")
 
+        # General-Part-wide analogue added 2026-12-19 (Data currency rotation):
+        # app_hierarchy.py's realization pyramid now computes the identical
+        # per-act n_normative/n aggregate live from v_realization (not a
+        # stored column -- there's no build_llc.py-style GROUP BY to regress),
+        # so the guard re-derives that exact aggregate shape itself and bounds
+        # it, mirroring the llc_implementing_act bound check above rather than
+        # trusting the UI query never to fan out silently.
+        gp_bad_bounds = con.execute("""
+            WITH per_act AS (
+                SELECT r.src_doc_id,
+                       count(DISTINCT r.edge_id) AS n,
+                       count(DISTINCT r.edge_id)
+                           FILTER (WHERE r.evidence_kind = 'normative') AS n_normative
+                FROM v_realization r WHERE r.hierarchy_rel = 'below'
+                GROUP BY 1
+            )
+            SELECT count(*) FROM per_act
+            WHERE n_normative IS NULL OR n_normative < 0 OR n_normative > n
+        """).fetchone()[0]
+        check(gp_bad_bounds == 0,
+              "every General Part realizing act's live normative/total citation "
+              "count (app_hierarchy.py's realization pyramid) is a real count "
+              "between 0 and its total inclusive")
+        # Measured this session: is the LLC slice's 81.3%-vs-51.4% editorial-
+        # only skew toward superseded acts an LLC-slice-specific artifact, or
+        # does it hold corpus-wide? It holds, more sharply: 111/278 (39.9%)
+        # General Part realizing acts are editorial-only overall, but 29/39
+        # (74.4%) among superseded ones vs. 82/239 (34.3%) among still-current
+        # ones -- confirmed not noise via a 200,000-draw permutation test
+        # (p < 0.00001 that 29+/39 editorial-only arises by chance under the
+        # pooled rate). Kept as [INFO], not a frozen check, same precedent as
+        # the LLC 50/88 figure above -- a future corpus update legitimately
+        # changing these counts is not itself a bug.
+        gp_sup, gp_sup_ed, gp_cur, gp_cur_ed = con.execute("""
+            WITH per_act AS (
+                SELECT r.src_doc_id, c.derived_status,
+                       count(DISTINCT r.edge_id)
+                           FILTER (WHERE r.evidence_kind = 'normative') AS n_normative
+                FROM v_realization r
+                LEFT JOIN v_act_currency c ON c.doc_id = r.src_doc_id
+                WHERE r.hierarchy_rel = 'below'
+                GROUP BY 1, 2
+            )
+            SELECT count(*) FILTER (WHERE derived_status = 'superseded'),
+                   count(*) FILTER (WHERE derived_status = 'superseded' AND n_normative = 0),
+                   count(*) FILTER (WHERE derived_status IS DISTINCT FROM 'superseded'),
+                   count(*) FILTER (WHERE derived_status IS DISTINCT FROM 'superseded'
+                                     AND n_normative = 0)
+            FROM per_act
+        """).fetchone()
+        log(f"  [INFO] General Part realizing acts, editorial-only (n_normative=0) rate: "
+            f"{gp_sup_ed}/{gp_sup} ({100*gp_sup_ed/gp_sup:.1f}%) superseded vs. "
+            f"{gp_cur_ed}/{gp_cur} ({100*gp_cur_ed/gp_cur:.1f}%) still-current")
+
     # ---------------------------------------------------------------- report
     log("\nreconciliation detail (articles needing a human decision):")
     for kind, key, detail in con.execute("""

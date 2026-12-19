@@ -316,33 +316,52 @@ def page_article() -> None:
         acts = q("""
             SELECT r.src_doc_id, r.src_doc_title, r.src_doc_date, r.src_url,
                    max(r.src_version_date) AS version_date,
-                   count(*) AS n, max(r.hierarchy_rel) AS rel,
+                   count(DISTINCT r.edge_id) AS n,
+                   count(DISTINCT r.edge_id) FILTER (WHERE r.evidence_kind = 'normative')
+                                                       AS n_normative,
+                   max(r.hierarchy_rel) AS rel,
                    c.derived_status, c.repealed_by_title,
                    p.n_voided, p.locators, p.last_voided_on, p.last_voided_by_title
             FROM v_realization r
             LEFT JOIN v_act_currency c ON c.doc_id = r.src_doc_id
             LEFT JOIN v_act_partial_repeal p ON p.doc_id = r.src_doc_id
             WHERE r.norm_id = ? AND r.src_tier = ? AND r.hierarchy_rel = ANY(?)
-            GROUP BY 1, 2, 3, 4, 8, 9, 10, 11, 12, 13
+            GROUP BY 1, 2, 3, 4, 9, 10, 11, 12, 13, 14
             HAVING NOT (? AND c.derived_status = 'superseded')
             ORDER BY (c.derived_status = 'superseded'), n DESC, r.src_doc_date
         """, [norm_id, tier, rels, hide_dead])
         if not acts:
             continue
-        n_dead = sum(1 for a in acts if a[7] == "superseded")
+        n_dead = sum(1 for a in acts if a[8] == "superseded")
         dead_note = f" · {n_dead} superseded" if n_dead else ""
+        # n_normative added 2026-12-19 (Data currency rotation): the
+        # same editorial-vs-normative honesty gap app_llc.py's 📎 badge
+        # fixed 2026-12-16 for the LLC slice applies here too — see
+        # DAILY_REVIEW.md for the corpus-wide measurement (111/278 General
+        # Part realizing acts are editorial-apparatus-only, skewed sharply
+        # toward superseded ones: 29/39 vs. 82/239 still-current).
+        n_ed_only = sum(1 for a in acts if a[6] == 0)
+        ed_note = f" · {n_ed_only} editorial-only 📎" if n_ed_only else ""
         st.markdown(f"#### Tier {tier} — {TIER_LABEL.get(tier, '?')} "
-                    f"({len(acts)} act{'s' if len(acts) != 1 else ''}{dead_note})")
-        for (doc_id, doc_title, doc_date, url, version_date, n, rel, derived, rep_by,
-             n_voided, locators, voided_on, voided_by) in acts:
+                    f"({len(acts)} act{'s' if len(acts) != 1 else ''}{dead_note}{ed_note})")
+        for (doc_id, doc_title, doc_date, url, version_date, n, n_norm, rel, derived,
+             rep_by, n_voided, locators, voided_on, voided_by) in acts:
             dead = " 🔴" if derived == "superseded" else ""
             partial = " ⚠️" if n_voided else ""
+            editorial_only = n_norm == 0
+            apparatus = " 📎" if editorial_only else ""
+            hits_label = f"{n} citation(s)" if n_norm == n else f"{n} citation(s), {n_norm} normative"
             head = (f"{doc_title[:110]}  ·  {doc_date or 'no date'}  ·  "
-                    f"{n} citation(s){dead}{partial}")
+                    f"{hits_label}{dead}{partial}{apparatus}")
             with st.expander(head):
                 if derived == "superseded":
                     st.error(f"Superseded by: {rep_by or 'a later act'} — "
                              "not current law.")
+                if editorial_only:
+                    st.info("Every citation found here is from LexUZ's own editorial "
+                            "cross_references apparatus, not this act's own article "
+                            "text — weaker evidence that the act substantively "
+                            "references this provision.")
                 if n_voided:
                     st.warning(f"Still current law overall, but **{n_voided}** of its "
                                f"own provisions ({locators}) have been individually "
