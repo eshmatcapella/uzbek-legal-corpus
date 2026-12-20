@@ -226,10 +226,31 @@ def main() -> int:
     """)
 
     # Acts that define the "FK" abbreviation; the alias is enabled only there.
+    # Extractor rotation, 2026-12-20: this regex only matched the "bundan
+    # buyon matnda FK deb yuritiladi" phrasing -- but 2 docs corpus-wide
+    # (-1636320, -1480290) self-define FK with a different, dash-based idiom
+    # that never uses "deb" at all: "Fuqarolik kodeksining (keyingi
+    # matnlarda -- FK)" / "Fuqarolik kodeksi (keyingi oʻrinlarda -- FK)".
+    # Found while auditing RE_STOP's suffixed case-insensitive words (the
+    # day's original task): a remove-and-diff on "qonunning" surfaced two
+    # (row,field) pairs whose "+N/-1" shape (many articles gained, one
+    # stale bare `act` fallback lost) matched the signature of a genuine
+    # recall fix, not a correctly-firing stop -- tracing it back led here,
+    # not to qonunning itself. Measured corpus-wide: a broader net
+    # (any dash immediately before "FK)", no "deb" required) finds these
+    # same 2 docs and zero others -- no collision risk, verified by also
+    # searching for ANY dash+"FK)" shape corpus-wide with no proximity
+    # requirement to "Fuqarolik kodeks" at all (still exactly these 2 rows).
+    # With the gap fixed, these 2 docs' own "FKning"/"FK" mentions become
+    # real anchors instead of inert text inside one earlier anchor's window
+    # that a later RE_STOP trigger (e.g. "qonunning", naming a different
+    # law first) would wrongly swallow via the whole-window `break` -- see
+    # DAILY_REVIEW.md 2026-12-20 for the full corpus-wide measurement
+    # (doc -1636320: 1->21 citations in its one row; doc -1480290: 9->56).
     raw = f"read_parquet('{PARQUET.as_posix()}', file_row_number=true)"
     alias_docs = {r[0] for r in con.execute(f"""
         SELECT DISTINCT doc_id FROM {raw}
-        WHERE regexp_matches(coalesce(article_text, ''), 'bundan buyon matnda FK deb')
+        WHERE regexp_matches(coalesce(article_text, ''), 'bundan buyon matnda FK deb|[-\u2013\u2014]\\s*FK\\)')
     """).fetchall()}
     log(f"FK abbreviation defined by {len(alias_docs)} act(s): {sorted(alias_docs)}")
 

@@ -60,9 +60,13 @@ def build_candidate_windows(
     for fields that need the raw text/span rather than anything already
     computed here (e.g. a structural signature over a different span)."""
     raw = f"read_parquet('{PARQUET}', file_row_number=true)"
+    # Widened 2026-12-20 to also catch the dash-based "(keyingi matnlarda --
+    # FK)" self-definition idiom -- see build_links.py's own alias_docs
+    # comment for the full corpus-wide measurement; kept in lockstep here so
+    # this sampler's own candidate pool matches what build_links.py scans.
     alias_docs = {r[0] for r in con.execute(f"""
         SELECT DISTINCT doc_id FROM {raw}
-        WHERE regexp_matches(coalesce(article_text, ''), 'bundan buyon matnda FK deb')
+        WHERE regexp_matches(coalesce(article_text, ''), 'bundan buyon matnda FK deb|[-\u2013\u2014]\\s*FK\\)')
     """).fetchall()}
 
     rows = con.execute(f"""

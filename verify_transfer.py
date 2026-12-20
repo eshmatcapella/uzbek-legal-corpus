@@ -989,10 +989,55 @@ def main() -> int:
         known_short_codes_ = {"MK", "SK", "OK", "GK", "FK"}
         alias_fields_ = ("article_text", "cross_references", "amendment_note")
         alias_cc_docs_ = (cx_.DOC_GENERAL, cx_.DOC_SPECIAL)
+        # Widened 2026-12-20, same lockstep as build_links.py's own alias_docs
+        # comment (dash-based "(keyingi matnlarda -- FK)" self-definition idiom).
         alias_fk_docs_ = {r[0] for r in con.execute(f"""
             SELECT DISTINCT doc_id FROM {raw}
-            WHERE regexp_matches(coalesce(article_text, ''), 'bundan buyon matnda FK deb')
+            WHERE regexp_matches(coalesce(article_text, ''), 'bundan buyon matnda FK deb|[-\u2013\u2014]\\s*FK\\)')
         """).fetchall()}
+
+        # Extractor rotation, 2026-12-20: found while auditing RE_STOP's
+        # suffixed case-insensitive words (the day's original task) -- a
+        # remove-and-diff on "qonunning" surfaced two (row, field) pairs
+        # whose "+N/-1" shape (many articles gained, one stale bare `act`
+        # fallback lost) is the signature of a genuine recall fix, not a
+        # correctly-firing stop. Traced to a real gap: alias_docs' own
+        # regex only matched "bundan buyon matnda FK deb yuritiladi", never
+        # the dash-based "Fuqarolik kodeksi (keyingi matnlarda -- FK)" /
+        # "(keyingi o'rinlarda -- FK)" idiom two docs corpus-wide actually
+        # use to self-define the same abbreviation. With allow_fk_alias
+        # wrongly False for those two, every later "FKning N-moddasi"
+        # mention sat as inert text inside one earlier anchor's own window,
+        # so the first different-act name before it (e.g. "Qonunning
+        # 47-moddasiga", a different law) swallowed everything after it via
+        # RE_STOP's whole-window `break` -- 20 real Civil Code articles lost
+        # in doc -1636320's one row, 47 in doc -1480290's. Fixed by widening
+        # the regex (above) to also match any dash immediately before
+        # "FK)" -- checked for collision risk corpus-wide with no proximity
+        # requirement to "Fuqarolik kodeks" at all, still exactly these 2
+        # docs and no others. `link_edge` 10197 -> 10264 (+67). See
+        # DAILY_REVIEW.md 2026-12-20 for the full trace, and gold_id
+        # 405/689's own notes (gold_citations.json) for how each one's
+        # drifted `window` was reconciled.
+        #
+        # Guard the exact, hand-verified set the new alternative alone
+        # catches (i.e. docs the OLD "... FK deb" pattern missed) -- a
+        # future corpus update introducing a THIRD doc with this same dash
+        # idiom, or losing one of these two, should get a human's
+        # attention rather than drifting unnoticed the way this one did.
+        KNOWN_DASH_FK_ALIAS_DOCS = frozenset({-1636320, -1480290})
+        dash_fk_alias_docs_ = {r[0] for r in con.execute(f"""
+            SELECT DISTINCT doc_id FROM {raw}
+            WHERE regexp_matches(coalesce(article_text, ''), '[-\u2013\u2014]\\s*FK\\)')
+              AND NOT regexp_matches(coalesce(article_text, ''), 'bundan buyon matnda FK deb')
+        """).fetchall()}
+        check(dash_fk_alias_docs_ == KNOWN_DASH_FK_ALIAS_DOCS,
+              "the dash-based '(keyingi matnlarda -- FK)' self-definition idiom "
+              "still catches exactly the hand-verified set of docs beyond the "
+              "'... FK deb' pattern -- no new instance, none resolved",
+              "" if dash_fk_alias_docs_ == KNOWN_DASH_FK_ALIAS_DOCS else
+              f"now {sorted(dash_fk_alias_docs_)}, was {sorted(KNOWN_DASH_FK_ALIAS_DOCS)}")
+
         alias_flags = []
         for row_id, doc_id, doc_type, *alias_texts in con.execute(f"""
             SELECT file_row_number, doc_id, doc_type, article_text, cross_references, amendment_note

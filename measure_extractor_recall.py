@@ -104,9 +104,11 @@ def load_rows(con):
         WHERE regexp_matches(lower(coalesce(article_text,'') || ' ' || coalesce(cross_references,'')
                                    || ' ' || coalesce(amendment_note,'')), 'kodeks|\\bfk\\b')
     """).fetchall()
+    # Widened 2026-12-20, same lockstep as build_links.py's own alias_docs
+    # comment (dash-based "(keyingi matnlarda -- FK)" self-definition idiom).
     alias_docs = {r[0] for r in con.execute(f"""
         SELECT DISTINCT doc_id FROM {raw}
-        WHERE regexp_matches(coalesce(article_text, ''), 'bundan buyon matnda FK deb')
+        WHERE regexp_matches(coalesce(article_text, ''), 'bundan buyon matnda FK deb|[-\u2013\u2014]\\s*FK\\)')
     """).fetchall()}
     return rows, alias_docs
 
