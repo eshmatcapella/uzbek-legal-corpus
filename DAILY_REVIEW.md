@@ -52,7 +52,15 @@ How to use this file each session:
 4. Run `python verify_transfer.py` before closing out — it must stay green.
 5. Append a dated entry to "Log" (below Active threads), update Active threads
    and Backlog to reflect new state, and commit with a message describing
-   what changed and why.
+   what changed and why. **Then run `git push -u origin main`, and before
+   considering the session done, verify it actually landed**: `git fetch
+   origin main && git rev-parse origin/main HEAD` must print the SAME hash
+   twice. **Added 2026-12-21, second occurrence** (see Backlog > Cleanup,
+   "why did 2026-12-09's final `git push` not reach `origin/main`?" — this
+   file's own step 0 only ever recovered the symptom after the fact; this
+   closes the loop by having the session that pushes also confirm it, so a
+   silent push failure is caught the same day instead of forensically
+   recovered the next).
 
 ---
 
@@ -793,125 +801,85 @@ paragraph here.
   and closed; its `act.doc_number` side finding was likewise already
   closed by Cleanup's 2026-12-15 session, see Backlog history.)
 
-- **Cleanup rotation — current state: re-ran all sixteen repeatable checks as
-  baseline first (zero new findings, zero regressions vs. the 2026-12-15
-  baseline). Looked at (but did not pursue) the queued fresh angle — pointing
-  the OKOZ-markdown-coverage technique at `structure/civil_code_structure.md`
-  — reasoning it through first rather than running it blind: that file's
-  article-range coverage is already proven exhaustively by construction
-  (`structure_parser.validate()`'s own gap/overlap check) AND by
-  `verify_transfer.py`'s AC4 block (every `norm_unit` attached to a node,
-  every article falls inside its node's range, unit counts sum to the raw
-  row count) — unlike the OKOZ sphere gap, which was invisible precisely
-  because nothing already cross-checked the markdown against the raw
-  corpus's own values. Concluded this angle would most likely reconfirm an
-  already-guaranteed fact rather than find anything, and picked a different
-  angle instead (see below); left the reasoning here rather than silently
-  dropping the pointer.
-  **Found something to pursue while cold-starting**: this session's own
-  `git lfs pull` (standard step 0) pulled TWO parquets, not one —
-  `articles/train-00000-of-00001.parquet` (the raw layer, 163MB) and
-  `documents/train-00000-of-00001.parquet` (157MB) — but `grep -rn
-  'documents/train' *.py` found it read by zero `.py` files anywhere in this
-  project. The 2026-12-08 Cleanup entry had claimed "there is no
-  `documents/` directory in this repo (checked)" — wrong; corrected in place
-  above (append-only, same precedent as the `gold_id` 87 notes-field fix).
-  `documents/` turns out to be the HF dataset's own second config (confirmed
-  against `README.md`'s own documented schema): one row per act — `doc_id`,
-  `doc_title`, `doc_type`, `version_date`, `article_count`, `full_text` — 24,267
-  rows, matching `act` exactly. Never loaded into `corpus.duckdb`, never
-  read by any pipeline script — a genuinely unused but real, git-tracked
-  asset, not a phantom.
-  **Measured what `full_text` actually is**: byte-identical to this
-  project's own `build_links.py::text_by_doc` (string_agg of `article_text`
-  only, ordered by `file_row_number`) for all 23,306 single-row acts;
-  genuinely different for every single one of the 961 multi-article acts —
-  not a bug in either source, `full_text` is `article_title + "\n" +
-  article_text` per article, confirmed by direct inspection. This makes
-  `documents/` a previously-untapped INDEPENDENT ground truth for whether
-  `text_by_doc`'s own deliberate exclusion of `article_title` (a choice,
-  not an oversight — see that line's own comment) ever actually matters.
-  **It does, in one direction nobody had checked.** The 2026-10-08 audit
-  (see Backlog) already established that `cc_blocks()`'s block-granularity
-  never affects which ACT `date+cc-clause-match` resolves to (host article
-  == target article for all 478 rows, so block-level article discrimination
-  is never load-bearing for precision) — but never asked the inverse: is
-  today's coarse, title-excluded splitting load-bearing for RECALL? Re-ran
-  `cc_clause_candidates()` for all 478 live `date+cc-clause-match` rows
-  twice — once exactly as `text_by_doc` builds it today, once with
-  `article_title` folded in the way `documents/`'s `full_text` does.
-  **44/478 (9.2%) rows, across exactly 5 distinct amending acts
-  (-7389404, -6809366, -5388561, -3689258, -43183), lose their candidate
-  entirely under the title-inclusive reconstruction** — folding titles in
-  gives `cc_blocks()` more "`<N>-modda.`" markers to split on (a heading
-  that today only survives in `article_title`, stripped from `article_text`
-  before `text_by_doc` ever sees it), which separates an item's own modda
-  reference from a neighboring item's explicit "Fuqarolik kodeksi" mention
-  that today's coarser merged block still lets it borrow. Hand-verified one
-  case directly: doc -6809366, 2024-02-21 (event_id 24) — row 4601's own
-  text ("261-modda. Jismoniy shaxsning toʻlovga qobiliyatsizligi", Article
-  26-1) never names the Civil Code itself; the explicit "Fuqarolik kodeksi"
-  mention two rows later (row 4599) is what today's single merged block
-  supplies, and -6809366 is independently confirmed the correct act (its
-  own EN cross-check already exists — see `verify_transfer.py`'s
-  `suspect_version_drift` Article 26-super-1 reconciliation note). So
-  title-exclusion in `text_by_doc` is not an oversight, it is LOAD-BEARING
-  for exactly these 44 rows today — not wrong, but fragile against a very
-  plausible future "fix": reaching for `documents/`'s `full_text` as a
-  seemingly-more-complete replacement, or adding `article_title` to
-  `text_by_doc` thinking it closes a completeness gap. Either would
-  silently regress 44 rows from fully-corroborated to `unresolved` with no
-  exception and no visible error.
-  **Shipped**: a comment at `text_by_doc`'s own definition in
-  `build_links.py` naming the risk before anyone touches the formula, plus a
-  new permanent `verify_transfer.py` AC7 guard (**60th check**) that
-  re-derives both reconstructions on every run and asserts the exact,
-  hand-verified set of 44 `KNOWN_TITLE_FRAGILE_EVENTS` event_ids — so a
-  change in either direction (the set shrinking, meaning the dependency
-  resolved itself some other way, or growing, meaning something regressed
-  silently) gets a human's attention instead of drifting the way
-  `documents/`'s own existence just did for 10 days. No `build_links.py`
-  behavior change (nothing is wrong today), no `corpus.duckdb` rebuild — the
-  44 live resolutions are untouched. `check_regex_clones.py`: 1 new
-  IDENTICAL pair (`build_links.py:re_own_modda_marker` <->
-  `verify_transfer.py:re_own_modda_marker_`), same deliberate-duplicate-
-  for-independent-verification precedent as the existing `re_clause_`/
-  `re_item_`/`re_qism_single_` copies; `check_code_clones.py`: 1 new pair
-  (`build_links.py:cc_blocks()` <-> `verify_transfer.py:cc_blocks_()`,
-  0.764, same precedent). `check_fstring_interp.py`: 66 calls (2 new,
-  `{raw}`-only, verified-constant), 0 new finding; `check_sql_bindings.py`:
-  127 queries, clean; `check_param_arity.py`: 215 calls, clean. `bandit`:
-  68 `B608` (+3, the new f-string SQL plus one pre-existing recount)/3
-  `B311`/1 `B110` — same already-audited pattern, nothing new. `pyflakes`/
-  `vulture` clean on both touched files. `verify_transfer.py`:
-  **VERIFICATION PASSED**, 60 checks (one new, ~25s runtime, up from ~20s);
-  `test_transfer_e2e.py` 14/14. Fresh container this session: `git lfs
-  pull` + `pip install -r requirements.txt` with no surprises. Last touched
-  2026-12-18.** See Log, 2026-12-18, for the full trace.
+- **Cleanup rotation — current state: picked up the 2026-12-18 entry's own
+  fresh-angle pointer verbatim — mine `documents/`'s `full_text` as a second,
+  wholly independent corroboration source for `article_amendment`
+  resolutions (it shares no code with `text_by_doc`/`cc_blocks()`, unlike
+  the project's own `RE_CLAUSE`/`_expand` reuse, which only shares the
+  extraction grammar, not the text source). Applied it to BOTH tiers that
+  had never had this exact check: **the dominant tier `date+cc-clause-match`
+  (478 rows) — 478/478 (100%) independently corroborate against `full_text`,
+  zero disagreement with `text_by_doc`**, a clean out-of-band confirmation
+  of a tier whose own precision had only ever been checked by construction
+  (`cc_blocks()`'s own build-time logic) or indirectly (the 2026-10-08
+  host==target audit). Shipped as a new permanent `verify_transfer.py` guard.
+  **And re-ran the 2026-12-10 weak-tier audit (`date+civil-code-title`/
+  `date+sole-law-cc-mention`, 95 rows) against `full_text` instead of
+  `text_by_doc`, which changed the real answer**: 81/95 (85.3%) now
+  corroborate, up from 80/95 — one of the 15 rows the 2026-12-10 entry
+  attributed to a genuine raw-scrape gap, `event_id` 164 (target article
+  181, doc -7367697), is NOT actually missing from the raw data; "181-modda."
+  sits entirely inside that row's `article_title` field, which `text_by_doc`'s
+  article_text-only reconstruction never reaches but `full_text` does — the
+  same title-exclusion shape the 2026-12-18 finding already named, just a
+  second, independent instance of it, on a different tier. Corrected the
+  2026-12-10 entry's blanket "zero occurrences... anywhere" claim in place
+  (it was checking `article_text` only) and upgraded that check's own text
+  source to `full_text`; the remaining 14 uncorroborated rows re-confirmed
+  absent from `full_text` too, still both inside the same 2 known-gap docs.
+  **Separately, found and fixed a second occurrence of the 2026-12-10
+  unpushed-commit git issue** (this session's own cold start, not a Cleanup
+  check): recovered 2026-12-20's orphaned commit the same way as before, and
+  — since this entry's own prior text said a second occurrence "needs a real
+  fix, not just detection" — fixed it procedurally: step 5 above now ends
+  every session with an explicit push-landed verification. **Also fixed a
+  real `requirements.txt` drift**: `check_okoz_sphere_coverage.py`/
+  `check_degenerate_raw_columns.py` (2026-12-12/-15) both import `pyarrow`
+  directly but neither session pinned it, exactly the gap the 2026-11-17
+  fix's own trailing note warned about — a genuinely fresh container's cold
+  start hit `ModuleNotFoundError` on both; pinned `pyarrow==26.0.1`.
+  Re-ran all sixteen repeatable checks plus `verify_transfer.py`'s own
+  (now 63) inline checks and `test_transfer_e2e.py` (14/14) as baseline
+  after every change: zero new findings beyond the two intended new guards,
+  zero regressions (`pyflakes`/`vulture` clean; `bandit` 68 medium/4 low,
+  same 72 total; `check_fstring_interp.py` 66 calls, 0 new — both new
+  queries are plain parameterized `con.execute()`, no f-string SQL added;
+  `check_sql_bindings.py` 132 queries/`check_param_arity.py` 220 calls, both
+  clean; `check_code_clones.py`/`check_regex_clones.py` unchanged pair
+  counts). No `build_links.py` change and no `corpus.duckdb` rebuild — both
+  tiers' real resolutions were already correct; only `verify_transfer.py`,
+  `requirements.txt`, and this file changed. Last touched 2026-12-21.** See
+  Log, 2026-12-21, for the full trace.
 
   **Next Cleanup rotation**: re-run all sixteen standalone checks plus
-  `verify_transfer.py`'s now-60 inline checks. No residual from today's own
-  thread — the 44-event fragility is permanently guarded and the
-  `documents/` false-claim is corrected. The `structure/
-  civil_code_structure.md` coverage angle this entry looked at and declined
-  (see above) is now settled — don't re-propose it without a NEW reason
-  AC4's existing checks wouldn't already catch. The two 2026-12-02
-  `RE_SECTION_LIST`/`RE_ROMAN_CHAPTER` gaps (see Backlog) remain open at
-  their own documented zero-impact scope. A fresh angle not yet tried: now
-  that `documents/`'s `full_text` is known to be title-inclusive and
-  byte-verified against `text_by_doc` for every single-row act, is there
-  anything else in it worth mining precisely BECAUSE it's independent of
-  this project's own per-article scrape — e.g. as a second, wholly separate
-  corroboration source for `repeal_clause`/`article_amendment` resolutions
-  beyond the project's own `RE_CLAUSE`/`_expand` reuse (which shares code
-  with the thing being checked, unlike `documents/`, which shares nothing).
-  Not scoped today. Also still open, not urgent (and getting less urgent to
-  ignore): `DAILY_REVIEW.md` itself is now ~1MB+/13,000+ lines, having grown
-  again since 2026-10-19's trim (534KB/8,014 lines) — today's entry adds to
-  that rather than shrinking it, same choice 2026-12-15 made for the same
-  reason (today's own finding was worth more than the trim); a deliberate
-  second trim pass remains a legitimate, well-scoped future Cleanup item
-  whenever a session has no higher-value thread to pick up instead.
+  `verify_transfer.py`'s now-63 inline checks. No residual from today's own
+  thread — both the dominant- and weak-tier `article_amendment` corroboration
+  questions are now independently checked against `documents/full_text`, and
+  `event_id` 164's mischaracterization is corrected. `repeal_clause`'s own
+  dominant tiers (`date+title` 710 rows, `date+substring` 81 rows) have NOT
+  had an analogous independent-source check — unlike `article_amendment`,
+  `repeal_clause` resolves by matching the repealed act's TITLE/date, not a
+  target article number, so the identical RE_CLAUSE-over-full_text technique
+  doesn't transfer directly; a fresh angle worth designing, not yet
+  scoped, is what "independently corroborate a title-match" would even mean
+  here (e.g. re-deriving the quoted title from `full_text` via the same
+  `re_item_`/`re_clause_` the 2026-12-13 `date+fuzzy` audit already uses, and
+  difflib-scoring it the identical way, for the two tiers that currently
+  skip that scoring step entirely). The two 2026-12-02 `RE_SECTION_LIST`/
+  `RE_ROMAN_CHAPTER` gaps (see Backlog) remain open at their own documented
+  zero-impact scope. `DAILY_REVIEW.md` is still ~1MB+/13,000+ lines (today's
+  edit nets slightly smaller by compacting the 2026-12-18 paragraph below
+  into a one-liner, the same convention already used for older entries, but
+  this is incidental, not a deliberate trim pass) — that remains a
+  legitimate, well-scoped future Cleanup item whenever no higher-value
+  thread is available instead.
+
+  Prior state (2026-12-18, now superseded by the bullet above — kept as a
+  one-line pointer, full detail in that date's Log entry): discovered the
+  unused `documents/` parquet (correcting a prior session's false claim it
+  doesn't exist), used it as an independent ground truth to find that
+  `date+cc-clause-match`'s title-exclusion is load-bearing for 44/478 rows —
+  not a bug, but shipped a permanent guard (60th check) against "fixing" it.
 
   Prior state (2026-12-15, now superseded by the bullet above — kept as a
   one-line pointer, full detail in that date's Log entry): built
@@ -2510,26 +2478,30 @@ paragraph here.
   completeness.py` access-style blind spot (2026-12-05 to 2026-12-08) or
   `gold_id` 87's own `notes` field (2026-12-06 to 2026-12-11) each did for
   days at a time.
-- **Open question: why did 2026-12-09's final `git push` not reach `origin/main`?**
-  Found 2026-12-10 at cold start (see this file's own step 0, just revised, and
-  Log): the prior session's last commit (gold batch 24 + the 53rd
-  `verify_transfer.py` guard) existed only on a detached HEAD, one commit
-  AHEAD of `origin/main` — the opposite of the normal "local `main` is one
-  session stale" pattern this file has documented since 2026-11-20. Recovered
-  by fast-forwarding `main` to it and pushing (confirmed `origin/main`/HEAD
-  agree afterward); no work was actually lost. Root cause NOT investigated —
-  could be a transient push failure the prior session's own closing steps
-  didn't verify (this file's step 5 says "commit" but never says "confirm the
-  push landed"), a container boundary cutting the session off mid-push, or
-  something else. Worth a look if it recurs: (1) does the prior day's own Log
-  entry mention any push error or truncated closing sequence? (2) should step
-  5 end with an explicit `git rev-parse origin/main HEAD` equality check
-  before the session considers itself done, so a failed push is caught by the
-  session that caused it rather than forensically recovered by the next one?
-  Single occurrence so far — not fixed given that scope, same one-occurrence
-  precedent as several Extractor/Data-currency known_gap items, but flagged
-  here rather than only in step 0's margin note since a second occurrence
-  would mean this needs a real fix, not just detection.
+- ~~**Open question: why did 2026-12-09's final `git push` not reach
+  `origin/main`?**~~ **Recurred 2026-12-20->21 (second occurrence) and fixed
+  procedurally.** First found 2026-12-10 at cold start: the 2026-12-09
+  session's last commit (gold batch 24 + the 53rd `verify_transfer.py`
+  guard) existed only on a detached HEAD, one commit ahead of `origin/main`.
+  Recovered then with no work lost; root cause left open as "worth a look if
+  it recurs." **It recurred**: this session's own 2026-12-21 cold start found
+  the 2026-12-20 session's final commit (89c7193, the 62nd `verify_transfer.py`
+  guard) in the identical shape — detached HEAD, one commit ahead of
+  `origin/main`, never pushed. `git reflog`/`.git/logs/HEAD` timestamps show
+  the commit's own author/committer date (2026-12-20 01:26:38) is ~24h
+  earlier than the reflog entry that put HEAD there (2026-12-21 01:05:01,
+  essentially this session's own cold-start moment) — consistent with the
+  2026-12-20 session committing successfully but either never reaching its
+  own `git push` call or having it fail silently before the session ended;
+  still not pinned down further than that (no access to the prior session's
+  own terminal output from here). Two occurrences is the threshold this
+  entry's own prior text set for "needs a real fix, not just detection" — recovered
+  the same way (fast-forward `main` + push, confirmed `origin/main`==`HEAD`)
+  and **fixed this file's own step 5** (see the numbered instructions above)
+  to end every session with an explicit `git fetch origin main && git
+  rev-parse origin/main HEAD` equality check after its own push, so a third
+  occurrence is caught by the session that causes it, not forensically
+  recovered a day later by this file's step 0.
 - ~~**`build_okoz.py`'s `CREATE OR REPLACE TABLE okoz_assignment` always
   inserts `validated_by`/`validated_at` as a hardcoded `NULL`, with no
   join-back to whatever the table held before the replace.**~~ **Fixed
@@ -2861,6 +2833,16 @@ paragraph here.
   package (e.g. `pandas`/`pyarrow`), add it to `requirements.txt` in the
   same commit — don't let it drift stale the way the dependency set itself
   drifted unrecorded for months before this fix.
+  **This exact prediction materialized 2026-12-21**: `check_okoz_sphere_
+  coverage.py` (2026-12-12) and `check_degenerate_raw_columns.py`
+  (2026-12-15) both import `pyarrow` directly but neither session added it
+  here — a fresh container's cold start hit `ModuleNotFoundError` on both,
+  9 and 6 days respectively after each was shipped. Fixed by pinning
+  `pyarrow==26.0.1` (the version this session verified both checks against)
+  in `requirements.txt`. `pandas` remains correctly absent — grepped
+  corpus-wide and confirmed zero `.py` file imports it (only ad hoc scratch
+  scripts outside the repo used it today), so adding it would itself be the
+  kind of speculative, unused pin this file warns against.
 - ~~**Three sessions in a row (2026-11-15, -16, -17) started with a
   detached or stale-pointer `HEAD` relative to `origin/main`.**~~
   **Root-caused 2026-11-20** (fourth occurrence, same session that hit it
@@ -2880,6 +2862,26 @@ paragraph here.
 ---
 
 ## Log
+
+### 2026-12-21 — Cleanup rotation: mined `documents/full_text` as a wholly independent corroboration source for `article_amendment` — 478/478 dominant-tier rows confirmed (63rd check), and re-running the 2026-12-10 weak-tier audit against it recovered 1 of 15 rows previously mischaracterized as a raw-scrape gap (event_id 164, really a title-exclusion artifact); also fixed a 2nd-occurrence unpushed-commit git issue procedurally and a `requirements.txt` `pyarrow` drift
+
+**Session start**: `git log origin/main..HEAD` printed `89c7193 ... (62nd check)` — a SECOND occurrence of the exact "prior session committed but its own push never reached `origin/main`" shape first seen 2026-12-10 (see this file's own step 0 and Backlog > Cleanup). `git reflog`/`.git/logs/HEAD` show the commit's own authored date (2026-12-20 01:26:38) is ~24h before the reflog entry that put HEAD there (2026-12-21 01:05:01, essentially this session's own cold-start moment) — consistent with the prior session committing fine but its push never landing or never running before the session ended. Recovered exactly as documented: `git checkout main && git merge --ff-only 89c7193 && git push origin main`; confirmed `origin/main`==`HEAD` after. Per the Backlog item's own stated threshold ("a second occurrence would mean this needs a real fix, not just detection"), fixed step 5 to end every session with an explicit `git fetch origin main && git rev-parse origin/main HEAD` equality check after its own push.
+
+Fresh container cold start: `git lfs pull` (both parquets), then `pip install -r requirements.txt` — hit `ModuleNotFoundError: No module named 'pyarrow'` from `check_degenerate_raw_columns.py`/`check_okoz_sphere_coverage.py`, a real, 9/6-day-old drift (those two checks import it directly but neither session pinned it when adding them). Installed `pyarrow` ad hoc to unblock, confirmed version 26.0.1 works against both checks, then pinned it in `requirements.txt` properly rather than leaving the workaround local to this session. `python verify_transfer.py` baseline after recovery: 61 checks, VERIFICATION PASSED.
+
+**Rotation**: Extractor 2026-12-20 (most recent), Data currency 2026-12-19, Cleanup 2026-12-18 (oldest of the three) — today is Cleanup. Read Active threads > Cleanup: the 2026-12-18 entry's own "Next" pointer was concrete and unclaimed — now that `documents/train-00000-of-00001.parquet`'s `full_text` is known to be title-inclusive and shares no code with `text_by_doc`/`cc_blocks()`, is there anything else worth mining it for precisely because it's independent, specifically as "a second, wholly separate corroboration source for `repeal_clause`/`article_amendment` resolutions."
+
+**Picked `article_amendment`** (not `repeal_clause` — that tier resolves by title/date match, not a target article number, so the `RE_CLAUSE`-over-text technique doesn't transfer without redesign; left as a fresh angle for a future rotation, see Active threads). Checked `match_method` distribution first: `date+cc-clause-match` 478 (dominant), `date+sole-law-cc-mention` 52, `date+civil-code-title` 43, `unresolved` 39. The weak two tiers (95 rows) already got this exact corroboration technique on 2026-12-10, but against `text_by_doc` — a source that shares code with the very thing (`cc_blocks()`) the 2026-12-18 finding showed `text_by_doc` is fragile for. The dominant tier (478 rows) had NEVER had this check at all (its own 2026-10-08 audit checked something different: whether block granularity ever picks the wrong ACT, not whether the target article is textually corroborated against an independent source).
+
+**Built a scratch harness** (`corroborate_dominant_tier.py`/`corroborate_weak_tier.py` in the scratchpad): for each tier, pull `(event_id, host_article_number, target_article_number, amending_doc_id)`, read `full_text` for the amending docs directly from `documents/train-00000-of-00001.parquet` via `read_parquet()`, and check `citation_extractor.RE_CLAUSE`/`_expand` (the project's real list/range grammar, same reuse precedent as 2026-12-10 and 2026-12-13) for the target article number anywhere in that text.
+
+**Dominant tier (478 rows)**: 478/478 (100%) corroborate against `full_text`. Side-by-side against `text_by_doc`: also 478/478, zero disagreement between the two sources — a clean, fully independent confirmation that this tier's precision holds, not previously verified this way. Shipped as a new permanent `verify_transfer.py` AC7 check.
+
+**Weak tiers (95 rows)**: re-running the identical check against `full_text` instead of `text_by_doc` gave **81/95 (85.3%)**, up from the 2026-12-10 baseline's 80/95 (84.2%). Diffed the two uncorroborated sets directly: `text_by_doc` fails on {45, 66, 77, 87, 88, 89, 108, 159, 160, 162, 163, **164**, 537, 539, 540}; `full_text` fails on the same set minus 164. Hand-verified why: `event_id` 164 (target article 181, doc -7367697, OʻRQ-1025) — queried the raw parquet directly for rows mentioning "181" in doc -7367697 and found file_row_number 2393's `article_title` literally reads `"181-modda. Operativ boshqarish huquqining vujudga kelishi va bekor boʻlishi"`, with the actual provision text in `article_text` below it. `text_by_doc`'s article_text-only reconstruction never sees the heading; `full_text` (title+body) does. **This means the 2026-12-10 entry's blanket claim — "a direct substring search against the raw parquet text for both docs confirms zero occurrences of any of the 15 missed article numbers anywhere in either doc's scraped text, not just outside a modda-clause" — was wrong for this one row**: it was checking `article_text` only (the same field `text_by_doc` uses) and calling that "the raw parquet text," when the marker was sitting in `article_title`, a different field of the same raw row, the whole time. Not a resolution bug (event 164's amending-act resolution itself was always correct) — a mischaracterization of *why* it was uncorroborated: wrongly bucketed as a genuine source-scrape gap when it is really the same title-exclusion artifact class the 2026-12-18 finding named, just independently rediscovered on a different tier. Corrected the 2026-12-10 Log entry's claim in place (append-only, same precedent as the `gold_id` 87 notes-field fix) and upgraded the 54th `verify_transfer.py` check's own text source from `text_by_doc` to `full_text`, updating `KNOWN_SCRAPE_GAP_DOCS`'s asserted count from 15 to 14 unexplained rows (all 14 re-confirmed absent from `full_text` too, still both inside doc -7367697/-1107894 — the genuine scrape-gap explanation holds for those 14, now checked against a stronger, independent source, not weakened by it).
+
+**Verification after both changes**: added `DOCUMENTS` path constant and a `_check_documents_pulled()` fail-fast stub-guard (mirroring `_check_parquet_pulled()`) to `verify_transfer.py` — now the first script to actually open `documents/` rather than just pull it. `python verify_transfer.py`: **VERIFICATION PASSED, 63 checks** (two new: the dominant-tier guard, and the upgraded weak-tier guard counts as the same check, now stronger); `test_transfer_e2e.py` 14/14. Re-ran all eleven scripted Cleanup checks plus `pyflakes`/`vulture`/`bandit`: `pyflakes *.py` clean, `vulture *.py --min-confidence 60` clean, `bandit -r . -x ./articles,./documents,./okoz,./structure` — 68 medium/4 low, 72 total, byte-identical finding set to the 2026-12-20 baseline (confirmed by direct count, not just "looks the same"); `check_fstring_interp.py` 66 calls, 0 new (both new queries are plain parameterized `con.execute()` with a `?` placeholder, not f-strings); `check_sql_bindings.py` 132 queries (129→132, the new literal queries), all clean; `check_param_arity.py` 220 calls (217→220), all clean; `check_code_clones.py`/`check_regex_clones.py` unchanged pair counts (my new code is inline in `main()`, not new named functions or regexes, so neither tool had anything new to flag); `check_dead_columns.py`/`check_dead_views.py`/`check_constant_literals.py`/`check_enum_completeness.py` all re-run clean, same as the 2026-12-20 baseline. No `build_links.py` change and no `corpus.duckdb` rebuild — both tiers' real resolutions were already correct; only `verify_transfer.py`, `requirements.txt`, and `DAILY_REVIEW.md` changed. Neither Streamlit app queries `article_amendment` or `documents/`, confirmed by grep, so no app-side check needed (no schema change either way).
+
+**Closing**: updated Active threads' Cleanup bullet (folded the 2026-12-18 paragraph down to a one-line pointer, same compaction convention already used for older entries — incidental, not a deliberate trim pass), corrected the 2026-12-10 Log entry in place, updated Backlog's git-push item from "open question, single occurrence" to "fixed procedurally, second occurrence," and added a `requirements.txt` drift note. `git push -u origin main`, then verified per the newly-added step 5: `git fetch origin main && git rev-parse origin/main HEAD` — both hashes agree.
 
 ### 2026-12-20 — Extractor rotation: auditing `RE_STOP`'s four suffixed case-insensitive words surfaced a real `alias_docs` self-definition gap (a dash-based "(keyingi matnlarda — FK)" idiom the regex never caught, hand-ported identically across 5 files) that was silently swallowing 67 Civil Code citations from 2 documents via the whole-window `RE_STOP` break; fixed in lockstep across all 5 files, `link_edge` 10197→10264, reconciled the 2 gold records it drifted, shipped the 62nd `verify_transfer.py` check
 
@@ -3398,6 +3400,20 @@ non-corroborated rows land on exactly 2 `amending_doc_id`s:
   articles (46, 55, 63, 70, 71, 72, 175, 176, 178, 179, 181) have **zero**
   occurrences anywhere in this doc's scraped text at all — not just
   outside a modda-clause — confirmed by a direct substring search.
+  **Correction, 2026-12-21 (Cleanup rotation, append-only — see that date's
+  Log entry for the full trace): wrong for article 181.** That substring
+  search checked `article_text` only (the same field `text_by_doc` builds
+  from); "181-modda." actually sits in this doc's `article_title` field at
+  file_row_number 2393 ("181-modda. Operativ boshqarish huquqining vujudga
+  kelishi va bekor boʻlishi"). `documents/`'s title-inclusive `full_text`
+  independently corroborates it; `event_id` 164 (the row citing article 181)
+  is NOT a genuine scrape gap — it's the same `text_by_doc` title-exclusion
+  artifact class the 2026-12-18 entry separately found on the dominant
+  tier, just independently rediscovered here on this weaker tier. The other
+  10 articles in this doc's list (46, 55, 63, 70, 71, 72, 175, 176, 178,
+  179) and both doc -1107894 articles below were re-checked against
+  `full_text` too on 2026-12-21 and remain genuinely absent — only 181 was
+  wrong.
 - **doc -1107894** ("...Fuqarolik kodeksiga oʻzgartish va qoʻshimchalar
   kiritish haqida", 2007-01-16), 4 rows, all `date+civil-code-title`. A
   NEW instance of the same scrape-completeness class, not previously

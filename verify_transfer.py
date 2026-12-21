@@ -33,6 +33,7 @@ import duckdb
 
 ROOT = Path(__file__).resolve().parent
 PARQUET = ROOT / "articles" / "train-00000-of-00001.parquet"
+DOCUMENTS = ROOT / "documents" / "train-00000-of-00001.parquet"
 PARSED = ROOT / "parsed_articles.json"
 MARKDOWN = ROOT / "Civil code of Uzbekistan_general part" / "Civil_Code_Part1_Updated_2025.md"
 DB_PATH = ROOT / "corpus.duckdb"
@@ -81,8 +82,24 @@ def _check_parquet_pulled() -> None:
             )
 
 
+def _check_documents_pulled() -> None:
+    """Same fail-fast shape as `_check_parquet_pulled()`, for the second
+    HF-dataset config (`documents/`) — read directly by AC7's article_amendment
+    corroboration checks (see DAILY_REVIEW.md, Cleanup, 2026-12-21) now that
+    this is the first script to actually open that parquet, not just pull it."""
+    size = DOCUMENTS.stat().st_size
+    if size < 10_000:
+        head = DOCUMENTS.read_bytes()[:200]
+        if head.startswith(b"version https://git-lfs"):
+            raise SystemExit(
+                f"{DOCUMENTS} is a git-lfs pointer stub ({size} bytes), not the "
+                "real parquet file. Run: git lfs install && git lfs pull"
+            )
+
+
 def main() -> int:
     _check_parquet_pulled()
+    _check_documents_pulled()
     con = duckdb.connect(str(DB_PATH), read_only=True)
     run_id, parquet_sha_at_build, markdown_sha_at_build = con.execute(
         "SELECT run_id, parquet_sha256, markdown_sha256 FROM extraction_run ORDER BY started_at DESC LIMIT 1"
@@ -753,32 +770,38 @@ def main() -> int:
         # number actually appears anywhere in the resolved act's own text
         # (unlike `date+cc-clause-match`, which requires it in the same
         # block — exhaustively audited 2026-10-08, see DAILY_REVIEW.md).
-        # Found 2026-12-10 (Data currency rotation): of these 95 rows,
-        # re-deriving each resolved act's full text the same way
-        # `build_links.py`'s own `text_by_doc` does (string_agg over every
-        # raw row for the doc_id, ordered by file_row_number) and searching
-        # it with `cx_.RE_CLAUSE`/`cx_._expand` (the real list/range
-        # grammar — a naive single-number regex false-misses a list form
-        # like "65 va 66-moddalar", checked and discarded first), 80/95
-        # (84.2%) are independently corroborated. The other 15 are not
-        # genuine misresolutions — both tiers already carry a strong,
-        # independent signal that the ACT itself is correct (a title
-        # literally naming "Fuqarolik kodeksi", or the sole same-date `law`
-        # mentioning it at all) — they trace to exactly two acts whose own
-        # RAW PARQUET TEXT is itself incomplete, a source-scrape gap one
-        # layer below anything this project's matching code touches: doc
-        # -7367697 (OʻRQ-1025, already documented 2026-09-30 — its scrape
-        # is missing items 1-7 entirely) and doc -1107894 (newly found
-        # today — only ONE "<N>-modda." marker in its whole 30KB scrape, at
-        # the very end, so articles 97/1031/1034 it's cited for never had a
-        # chance to appear). Confirmed by direct substring search against
-        # the raw parquet text for both docs: zero occurrences of any of
-        # the 15 missed article numbers anywhere in either doc's scraped
-        # text, not just outside a modda-clause. Not fixable from inside
-        # this pipeline — there is no more text to find. Guards the
-        # allowlist going forward rather than leaving this a one-time
-        # count: any FUTURE uncorroborated row outside these two known-gap
-        # docs would mean a real new resolution bug, not a known scrape gap.
+        # Found 2026-12-10 (Data currency rotation) using `text_by_doc`
+        # (build_links.py's own article_text-only reconstruction) as the
+        # corroboration source: 80/95 (84.2%) corroborated, the other 15
+        # attributed to two acts' own incomplete raw scrape — doc -7367697
+        # (OʻRQ-1025, missing items 1-7) and doc -1107894 (only one
+        # "<N>-modda." marker survives in its whole 30KB scrape).
+        # UPGRADED 2026-12-21 (Cleanup rotation) to corroborate against
+        # `documents/train-00000-of-00001.parquet`'s own `full_text` column
+        # instead — a text source that shares ZERO code with anything
+        # build_links.py computes (not `text_by_doc`, which the very next
+        # check below proved, 2026-12-18, to be load-bearing/fragile for
+        # title-exclusion reasons; `full_text` is title+body, built by a
+        # wholly separate HF config). This is strictly more independent,
+        # and it changed the real answer: one of the 15 previously
+        # "scrape-gap" rows, event_id 164 (target article 181, doc
+        # -7367697), is NOT actually missing from the raw data as the
+        # 2026-12-10 note claimed — "181-modda." sits entirely inside that
+        # row's `article_title` field (hand-confirmed: file_row_number 2393,
+        # article_title literally starts "“181-modda. Operativ boshqarish
+        # huquqining..."), which `text_by_doc`'s own article_text-only
+        # reconstruction never sees but `full_text` does. So 2026-12-10's
+        # blanket claim ("zero occurrences... anywhere in either doc's
+        # scraped text") was checking article_text only and was wrong for
+        # this one row — corrected in place here and in DAILY_REVIEW.md's
+        # own 2026-12-10 entry, same append-only-correction precedent as the
+        # `gold_id` 87 notes-field fix. **Now 81/95 (85.3%) corroborated,
+        # 14 genuine scrape-gap rows remain** (re-confirmed: every one of
+        # the 14 is still inside doc -7367697/-1107894 and still absent from
+        # `full_text` too, not just `text_by_doc`). Not fixable from inside
+        # this pipeline — there is no more text to find for the 14. Guards
+        # the allowlist going forward: any FUTURE uncorroborated row outside
+        # these two known-gap docs would mean a real new resolution bug.
         KNOWN_SCRAPE_GAP_DOCS = {-7367697, -1107894}
         weak_tier_rows = con.execute("""
             SELECT event_id, host_article_number, target_article_number, amending_doc_id
@@ -786,29 +809,74 @@ def main() -> int:
             WHERE match_method IN ('date+civil-code-title', 'date+sole-law-cc-mention')
         """).fetchall()
         weak_tier_docs = list({d for *_, d in weak_tier_rows})
-        weak_tier_text = {
-            d_id: text or "" for d_id, text in con.execute(f"""
-                SELECT doc_id, string_agg(article_text, ' ' ORDER BY file_row_number)
-                FROM {raw} WHERE doc_id = ANY(?)
-                GROUP BY doc_id
-            """, [weak_tier_docs]).fetchall()
+        weak_tier_full_text = {
+            d_id: text or "" for d_id, text in con.execute("""
+                SELECT doc_id, full_text FROM read_parquet(?) WHERE doc_id = ANY(?)
+            """, [DOCUMENTS.as_posix(), weak_tier_docs]).fetchall()
         }
         uncorroborated = []
         for event_id, host_art, target_art, amending_doc_id in weak_tier_rows:
             article = target_art if target_art is not None else host_art
-            text = weak_tier_text.get(amending_doc_id, "")
+            text = weak_tier_full_text.get(amending_doc_id, "")
             found = False
             for m in cx_.RE_CLAUSE.finditer(text):
-                if article in cx_._expand(m.group("nums"))[0]:
+                if m.group("unit").lower() == "modda" and article in cx_._expand(m.group("nums"))[0]:
                     found = True
                     break
             if not found and amending_doc_id not in KNOWN_SCRAPE_GAP_DOCS:
                 uncorroborated.append((event_id, host_art, target_art, amending_doc_id))
         check(len(uncorroborated) == 0,
               "every date+civil-code-title/date+sole-law-cc-mention amendment "
-              "resolution is either corroborated by its act's own text or a "
-              "documented raw-scrape-gap doc",
+              "resolution is either corroborated by its act's own documents/ "
+              "full_text or a documented raw-scrape-gap doc",
               f"{len(uncorroborated)} unexplained: {uncorroborated}" if uncorroborated else "")
+
+        # New 2026-12-21 (Cleanup rotation): the SAME independent-source
+        # corroboration, applied for the first time to the DOMINANT tier,
+        # `date+cc-clause-match` (478 rows). This tier's own build-time
+        # check (`cc_blocks()`/`cc_clause_candidates()`) already requires
+        # the target article number to sit in the same `text_by_doc`-built
+        # block as a "Fuqarolik kodeksi" mention, so by construction it
+        # should already self-corroborate against that source — the point
+        # here is corroborating it against `documents/full_text` instead, a
+        # source that shares no code with `cc_blocks()` at all, as a genuine
+        # out-of-band check rather than a restatement of the build logic.
+        # Measured: 478/478 (100%) corroborate against `full_text`, and
+        # (checked side by side) 478/478 also corroborate against
+        # `text_by_doc` — zero disagreement between the two sources for
+        # this tier, unlike the weak tier above where `full_text` recovered
+        # one row `text_by_doc` couldn't reach. A clean, fully-independent
+        # confirmation of this tier's precision, not previously verified
+        # this way — shipped as a permanent guard rather than a one-time
+        # diagnostic, same precedent as every other zero/clean finding here.
+        dominant_tier_rows = con.execute("""
+            SELECT event_id, host_article_number, target_article_number, amending_doc_id
+            FROM article_amendment
+            WHERE match_method = 'date+cc-clause-match'
+        """).fetchall()
+        dominant_tier_docs = list({d for *_, d in dominant_tier_rows})
+        dominant_tier_full_text = {
+            d_id: text or "" for d_id, text in con.execute("""
+                SELECT doc_id, full_text FROM read_parquet(?) WHERE doc_id = ANY(?)
+            """, [DOCUMENTS.as_posix(), dominant_tier_docs]).fetchall()
+        }
+        dominant_uncorroborated = []
+        for event_id, host_art, target_art, amending_doc_id in dominant_tier_rows:
+            article = target_art if target_art is not None else host_art
+            text = dominant_tier_full_text.get(amending_doc_id, "")
+            found = False
+            for m in cx_.RE_CLAUSE.finditer(text):
+                if m.group("unit").lower() == "modda" and article in cx_._expand(m.group("nums"))[0]:
+                    found = True
+                    break
+            if not found:
+                dominant_uncorroborated.append((event_id, host_art, target_art, amending_doc_id))
+        check(len(dominant_uncorroborated) == 0,
+              "every date+cc-clause-match amendment resolution is independently "
+              "corroborated by its act's own documents/ full_text (a source "
+              "sharing no code with cc_blocks())",
+              f"{len(dominant_uncorroborated)} unexplained: {dominant_uncorroborated}"
+              if dominant_uncorroborated else "")
 
         # Is `text_by_doc`'s own exclusion of `article_title` (string_agg over
         # `article_text` only) actually load-bearing for `date+cc-clause-match`
