@@ -21705,37 +21705,6 @@
       "notes": ""
     },
     {
-      "gold_id": 402,
-      "row_id": 8856,
-      "doc_id": -6072951,
-      "field": "article_text",
-      "anchor_kind": "fuqarolik_kodeksi",
-      "anchor_start": 1224,
-      "anchor_end": 1241,
-      "is_the_code": false,
-      "window": "eyingi oʻrinlarda — Fuqarolik kodeksi) 197 va 206-moddalarining hamda Oʻzbekiston Respublikasi Uy-joy kodeksi (keyingi oʻrinlarda — Uy-joy kodeksi) 11 va 27-moddalarining Oʻzbekiston Respublikasi Konstitutsiyasining (keyingi oʻrinlarda — Konstitutsiya) 53 va 54-moddalariga muvofiqligini tekshirish toʻgʻrisidagi shikoyati boʻyicha yuritilgan ishni ochiq sud majlisida koʻrib chiqdi. Maʼruzachi sudya S. Koshayevaning maʼruzasini, taraf M. Xasanova, advokat F. Akramov va koʻrsatib oʻtilgan davlat idoralari vakillarining fikrlarini eshitib, ish materiallarini oʻrganib, Konstitutsiyaviy sud quyidagilarni aniqladi: Fuqaro M. Xasanova oʻzining 2022-yil 19-apreldagi Konstitutsiyaviy sudga yuborgan shikoyatida, shuningdek Konstitutsiyaviy sud majlisida ",
-      "expected": [
-        {
-          "target_kind": "article",
-          "article": "197",
-          "struct_number": null,
-          "section_number": null,
-          "listing": "list",
-          "qism": null
-        },
-        {
-          "target_kind": "article",
-          "article": "206",
-          "struct_number": null,
-          "section_number": null,
-          "listing": "list",
-          "qism": null
-        }
-      ],
-      "verdict": "correct",
-      "notes": ""
-    },
-    {
       "gold_id": 403,
       "row_id": 9175,
       "doc_id": -5957612,
@@ -30363,19 +30332,27 @@
       "anchor_start": 1180,
       "anchor_end": 1201,
       "is_the_code": false,
-      "window": "kiston Respublikasi Fuqarolik kodeksining (keyingi oʻrinlarda — ",
+      "window": "kiston Respublikasi Fuqarolik kodeksining (keyingi oʻrinlarda — Fuqarolik kodeksi) 197 va 206-moddalarining hamda Oʻzbekiston Respublikasi Uy-joy kodeksi (keyingi oʻrinlarda — Uy-joy kodeksi) 11 va 27-moddalarining Oʻzbekiston Respublikasi Konstitutsiyasining (keyingi oʻrinlarda — Konstitutsiya) 53 va 54-moddalariga muvofiqligini tekshirish toʻgʻrisidagi shikoyati boʻyicha yuritilgan ishni ochiq sud majlisida koʻrib chiqdi. Maʼruzachi sudya S. Koshayevaning maʼruzasini, taraf M. Xasanova, advokat F. Akramov va koʻrsatib oʻtilgan davlat idoralari vakillarining fikrlarini eshitib, ish materiallarini oʻrganib, Konstitutsiyaviy sud quyidagilarni aniqladi: Fuqaro M. Xasanova oʻzining 2022-yil 19-apreldagi Konstitutsiyaviy sudga yuborgan shikoyatida, shuningdek Konstitutsiyaviy sud majlisida ",
       "expected": [
         {
-          "target_kind": "act",
-          "article": null,
+          "target_kind": "article",
+          "article": "197",
           "struct_number": null,
           "section_number": null,
-          "listing": "single",
+          "listing": "list",
+          "qism": null
+        },
+        {
+          "target_kind": "article",
+          "article": "206",
+          "struct_number": null,
+          "section_number": null,
+          "listing": "list",
           "qism": null
         }
       ],
       "verdict": "correct",
-      "notes": ""
+      "notes": "Corrected 2026-12-22 (Extractor rotation): the real anchor at this position previously had its own window truncated right at a SPURIOUS second anchor (gold_id 402, now removed) that fired on the dash-idiom self-repeat parenthetical \"(keyingi oʻrinlarda — Fuqarolik kodeksi)\" immediately after it -- citation_extractor.py now blanks that parenthetical (RE_NAMING_PAREN_CC_DASH), so this anchor's window runs straight through to the real citation instead. expected/window updated from a bare act fallback to the articles (197, 206) this anchor recovers directly now; nothing was lost -- gold_id 402 scored the exact same two articles via the spurious anchor before."
     },
     {
       "gold_id": 577,

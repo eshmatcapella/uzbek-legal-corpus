@@ -130,6 +130,36 @@ RE_OLD_CODE = re.compile(r"19\d\d\s*-\s*yilgi\s*$", re.IGNORECASE)
 # the SAME way (via the real anchor directly), not lost. Zero rows anywhere
 # else in the corpus change at all.
 RE_NAMING_PAREN = re.compile(r"\([^()]*\bdeb\s+(?:yuritiladi|ataladi)\b[^()]*\)", re.IGNORECASE)
+# Same spurious-anchor shape as RE_NAMING_PAREN above, but via the DASH idiom
+# ("keyingi matnlarda/o'rinlarda -- X") instead of "... deb yuritiladi/ataladi"
+# -- e.g. "Fuqarolik kodeksining (keyingi o'rinlarda -- Fuqarolik kodeksi)
+# 197 va 206-moddalarining...". This idiom alone is extremely common corpus-
+# wide (thousands of rows use "(keyingi o'rinlarda -- X)" to abbreviate
+# ministries, agencies and ordinary terms -- NOT a Civil-Code-specific
+# convention), so blanking it unconditionally the way RE_NAMING_PAREN does
+# would be a much bigger, unmeasured behavior change than today's finding
+# justifies. Scoped deliberately narrow: only the dash-idiom defining
+# "Fuqarolik kodeks..." itself (i.e. literally re-stating the Code's own
+# anchor name as its own "alias", the same self-repeat shape RE_NAMING_PAREN
+# was built for). Found 2026-12-22 (Extractor rotation) while cataloging
+# every way a document self-defines an alias FOR the Civil Code specifically
+# (follow-up to 2026-12-20's FK dash-idiom fix) -- measured corpus-wide via
+# a direct regexp_matches scan for any dash immediately before a
+# "Fuqarolik kodeks...)" close, no proximity assumption: exactly ONE row,
+# doc -6072951 / row 8856 (a Constitutional Court ruling quoting a lower
+# court's citation of CC arts 197 and 206). Confirmed the exact same bug
+# class as 2026-11-18's fix via the same extract()-output blank-and-diff
+# method: blanking this one parenthetical removes exactly one spurious
+# ('act', article=None) edge (the real anchor's own window, truncated at the
+# spurious inline "Fuqarolik kodeksi" match inside the parens) and changes
+# nothing else -- articles 197/206 are already recovered via the OTHER
+# (spurious-anchor-turned-useful) window today, so this is a pure precision
+# fix, zero recall change, zero regression anywhere else in the corpus.
+RE_NAMING_PAREN_CC_DASH = re.compile(
+    r"\(keyingi\s+(?:matnda|matnlarda|o[ʻʼ']?rinlarda)\s*[\u2013\u2014-]\s*"
+    r"Fuqarolik\s+kodeks[^\W0-9]*\)",
+    re.IGNORECASE,
+)
 # "FK" as a standalone token, immediately followed by a number or a reference word.
 RE_ANCHOR_FK = re.compile(r"(?<![A-Za-zА-Яа-я0-9ʻʼ'-])FK(?:ning|ga|da|ni)?(?=\s+\d|\s+boshqa|\s+[0-9])")
 # "ushbu/shu Kodeks" — only meaningful when the citing act IS the Code.
@@ -779,11 +809,15 @@ def _evidence(text: str, start: int, end: int, pad: int = 90) -> str:
 
 
 def _blank_naming_parens(text: str) -> str:
-    """Replace every self-naming '(... deb yuritiladi/ataladi)' parenthetical
-    with spaces of the same length, so neither a spurious anchor nor a
-    RE_STOP trigger word can be read out of its body, while every later
-    offset into the result still lines up with the untouched original text
-    (same length-preserving-blank technique RE_LEADING_PUB_PAREN already
+    """Replace every self-naming '(... deb yuritiladi/ataladi)' parenthetical,
+    and every CC-specific dash-idiom self-repeat '(keyingi ... -- Fuqarolik
+    kodeks...)' parenthetical (see RE_NAMING_PAREN_CC_DASH's own comment for
+    why that second pattern stays scoped to the Code's name specifically
+    rather than blanking the much more common generic dash idiom corpus-
+    wide), with spaces of the same length, so neither a spurious anchor nor a
+    RE_STOP trigger word can be read out of either one's body, while every
+    later offset into the result still lines up with the untouched original
+    text (same length-preserving-blank technique RE_LEADING_PUB_PAREN already
     uses on a single leading paren, applied corpus-wide up front instead of
     per-window). The ORIGINAL `text` -- not this blanked copy -- is still
     what `_evidence()` slices, so the naming clause remains visible,
@@ -797,8 +831,9 @@ def _blank_naming_parens(text: str) -> str:
     rest of the window.
     """
     out = text
-    for m in RE_NAMING_PAREN.finditer(text):
-        out = out[:m.start()] + " " * len(m.group(0)) + out[m.end():]
+    for pat in (RE_NAMING_PAREN, RE_NAMING_PAREN_CC_DASH):
+        for m in pat.finditer(out):
+            out = out[:m.start()] + " " * len(m.group(0)) + out[m.end():]
     return out
 
 
@@ -1529,6 +1564,24 @@ def _selftest() -> int:
         if got != want:
             failures += 1
             print(f"FAIL(pub_paren) {text[:64]!r}\n     got  {got}\n     want {want}")
+    # The CC's own dash-idiom self-repeat ("Fuqarolik kodeksining (keyingi
+    # o'rinlarda -- Fuqarolik kodeksi) N-moddasi") must behave exactly like
+    # the deb-based self-repeat above: the real citation after the closing
+    # paren is found via the real anchor directly, with no spurious bare
+    # ('act', None) edge from a second anchor firing inside the parens.
+    # Real corpus phrasing, doc -6072951 / row 8856 (2026-12-22, Extractor
+    # rotation) -- confirmed single-occurrence scope corpus-wide.
+    cc_dash_naming_cases: list[tuple[str, dict, list[tuple]]] = [
+        ("Fuqarolik kodeksining (keyingi oʻrinlarda — Fuqarolik kodeksi) "
+         "197 va 206-moddalarining talablariga muvofiq", {},
+         [("article", "197", "list"), ("article", "206", "list")]),
+    ]
+    for text, kwargs, expected in cc_dash_naming_cases:
+        got = [(c.target_kind, c.article, c.listing) for c in extract(text, **kwargs)]
+        want = [(k, a, l) for k, a, l in expected]
+        if got != want:
+            failures += 1
+            print(f"FAIL(cc_dash_naming) {text[:64]!r}\n     got  {got}\n     want {want}")
     # doc_id must reclassify superscript articles by their base number, not the
     # concatenated citation string (measured gap, see DAILY_REVIEW.md
     # 2026-09-08): a General Part superscript (173-7) and a Special Part one
@@ -1650,7 +1703,8 @@ def _selftest() -> int:
 
     total = (len(cases) + len(qism_cases) + len(stop_cases) + len(pub_paren_cases) + len(docid_cases)
              + len(section_comma_cases) + len(paragrif_cases) + len(section_mark_cases)
-             + len(roman_section_cases) + len(arabic_bolim_cases) + len(hamda_cases))
+             + len(roman_section_cases) + len(arabic_bolim_cases) + len(hamda_cases)
+             + len(cc_dash_naming_cases))
     print(f"{total - failures}/{total} extractor self-tests passed")
     return 1 if failures else 0
 

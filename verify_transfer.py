@@ -1106,6 +1106,41 @@ def main() -> int:
               "" if dash_fk_alias_docs_ == KNOWN_DASH_FK_ALIAS_DOCS else
               f"now {sorted(dash_fk_alias_docs_)}, was {sorted(KNOWN_DASH_FK_ALIAS_DOCS)}")
 
+        # Extractor rotation, 2026-12-22: cataloging every way a document
+        # self-defines an alias FOR THE CIVIL CODE specifically (follow-up to
+        # 2026-12-20's FK dash-idiom fix, above) found a second, independent
+        # bug in the same family: one document (-6072951, row 8856) uses the
+        # dash idiom to re-define "Fuqarolik kodeksi" as its OWN alias (not
+        # an abbreviation -- just repeating the full name), the exact
+        # spurious-anchor shape RE_NAMING_PAREN already fixes for the "deb
+        # yuritiladi/ataladi" syntax (2026-11-18), just via dash syntax
+        # instead. Fixed with a narrowly-scoped RE_NAMING_PAREN_CC_DASH (see
+        # citation_extractor.py's own comment for why it stays scoped to the
+        # Code's name rather than blanking the much more common generic
+        # "(keyingi o'rinlarda -- X)" idiom used corpus-wide for ministries,
+        # agencies and ordinary terms). extract()-output blank-and-diff
+        # across all 10,348 FK/kodeks-mentioning candidate rows confirmed the
+        # fix changes exactly one (row, field) pair -- removing one spurious
+        # (act, article=None) edge, zero regressions elsewhere. `link_edge`
+        # 10264 -> 10263 (-1). gold_id 402 (which had scored the spurious
+        # anchor's own correct-by-luck output) removed; gold_id 576 (the real
+        # anchor) updated in place to the articles (197, 206) it now
+        # recovers directly -- see gold_citations.json's own notes on
+        # gold_id 576.
+        KNOWN_CC_DASH_SELF_REPEAT_DOCS = frozenset({-6072951})
+        cc_dash_self_repeat_docs_ = {r[0] for r in con.execute(f"""
+            SELECT DISTINCT doc_id FROM {raw}
+            WHERE regexp_matches(coalesce(article_text, ''),
+                  '[-\u2013\u2014]\\s*Fuqarolik\\s+kodeks[^)]*\\)')
+        """).fetchall()}
+        check(cc_dash_self_repeat_docs_ == KNOWN_CC_DASH_SELF_REPEAT_DOCS,
+              "the CC's own dash-idiom self-repeat '(keyingi ... -- Fuqarolik "
+              "kodeks...)' parenthetical still catches exactly the hand-"
+              "verified single doc -- no new instance, none resolved",
+              "" if cc_dash_self_repeat_docs_ == KNOWN_CC_DASH_SELF_REPEAT_DOCS else
+              f"now {sorted(cc_dash_self_repeat_docs_)}, was "
+              f"{sorted(KNOWN_CC_DASH_SELF_REPEAT_DOCS)}")
+
         alias_flags = []
         for row_id, doc_id, doc_type, *alias_texts in con.execute(f"""
             SELECT file_row_number, doc_id, doc_type, article_text, cross_references, amendment_note
