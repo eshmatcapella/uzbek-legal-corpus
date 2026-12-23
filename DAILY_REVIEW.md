@@ -579,95 +579,109 @@ paragraph here.
   `RE_STOP` itself could generalize from, the way `RE_SHORT_OTHER_CODE`
   generalized from one found instance to four.
 
-- **Data currency rotation — current state: chased the 2026-12-16 entry's
-  own queued lead to its conclusion — the General-Part-wide analogue of the
-  LLC slice's editorial-vs-normative question. Of every act that realizes a
-  General Part article (`v_realization`, `hierarchy_rel = 'below'`, grouped
-  by `src_doc_id` the same way `build_llc.py` groups `cites_cc_foundation`),
-  what fraction have ZERO `evidence_kind = 'normative'` edges, and does that
-  fraction skew toward `superseded` acts the same way the LLC slice's did?
-  **Measured corpus-wide**: 278 distinct realizing acts; **111/278 (39.9%)
-  are editorial-only** (every one of their citations into the General Part
-  is LexUZ's own `cross_references` apparatus, never the act's own
-  `article_text`) — a lower overall rate than the LLC slice's 56.8%, but
-  **the superseded-skew is not an LLC-slice artifact: it holds corpus-wide,
-  and more sharply** — 29/39 (74.4%) of superseded realizing acts are
-  editorial-only vs. 82/239 (34.3%) of still-current ones, a wider gap than
-  the LLC slice's own 81.3%-vs-51.4%. Confirmed the gap isn't sampling
-  noise with a 200,000-draw permutation test on the (superseded,
-  editorial-only) 2×2 split: p < 0.00001 that 29+/39 superseded acts land
-  editorial-only by chance under the pooled 111/278 rate. **Answers the
-  2026-12-16 question directly: the pattern (older/deader acts lean more on
-  LexUZ's apparatus, less on their own text) is a real, general property of
-  this corpus's citation evidence, not a quirk of the LLC's own small,
-  older implementing-act set.**
-  **Decision**: ship the same fix `app_llc.py` got, one rotation later,
-  rather than leave the newly-confirmed General-Part-wide gap unaddressed —
-  `app_hierarchy.py`'s "Realization pyramid" had the identical honesty gap:
-  each act's expander header read "N citation(s)🔴" with no normative/
-  editorial split, so a reader could mistake an editorial-only superseded
-  act's citations for the act's own operative text the same way the LLC
-  dossier's `n_hits`-only display once did. **Fixed in `app_hierarchy.py`
-  only** (no DB schema change — `v_realization` already carries
-  `evidence_kind` per edge; the aggregate is computed live in the page's
-  own SQL, unlike `llc_implementing_act`'s persisted column, so there was
-  no `build_llc.py`-style table to regenerate and no `corpus.duckdb`
-  rebuild at all): the per-act query now also returns `n_normative =
-  count(DISTINCT edge_id) FILTER (WHERE evidence_kind='normative')`
-  alongside `n` (switched from `count(*)` to `count(DISTINCT edge_id)` in
-  the same query while here — verified both `v_act_currency` and
-  `v_act_partial_repeal`, the two `LEFT JOIN`s this query runs, are 1-row-
-  per-`doc_id` today, so this is a safety hardening against a future fan-
-  out, not a behavior change now). Each expander header now reads "N
-  citation(s), M normative" plus a 📎 badge, an `st.info()` explainer fires
-  when `n_normative = 0` (identical wording to `app_llc.py`'s), and each
-  tier heading gained an "N editorial-only 📎" count — same visual
-  vocabulary as the LLC dossier, deliberately, so a reader who has seen one
-  page recognizes the other. Grepped `app_llc.py` for `v_realization`
-  first (the hard constraint's own required step) — zero references, so no
-  cross-app risk the other direction either.
-  **Verified**: re-ran the exact new query shape directly against
-  `corpus.duckdb` for both an all-normative and an all-editorial norm_id
-  (article 137, tier 3, 4/4 editorial-only acts) before touching the app;
-  then live-tested the real Streamlit app with Playwright — the tier
-  heading read "Tier 3 — Law (4 acts · 4 editorial-only 📎)", each act's
-  expander read "1 citation(s), 0 normative 📎", and expanding one fired
-  the exact `st.info()` explainer (screenshot-verified). Shipped a new
-  permanent `verify_transfer.py` AC7 guard (**61st check**) bounding the
-  live aggregate (0 ≤ `n_normative` ≤ `n` for every realizing act,
-  mirroring the `llc_implementing_act` bound check's precedent for a
-  query that has no persisted column to bound) and kept the 111/278 and
-  74.4%-vs-34.3% figures as `[INFO]` log lines, not frozen counts, same
-  precedent as the LLC slice's 50/88 — a future corpus update legitimately
-  changing them is not itself a bug. `check_fstring_interp.py` (66 calls,
-  0 new — no f-string SQL added, both new queries are plain parameterized
-  `con.execute()`), `check_sql_bindings.py` (129 queries, clean),
-  `check_param_arity.py` (217 calls, clean), `check_regex_clones.py`/
-  `check_code_clones.py` (unchanged pair counts), `pyflakes` clean on both
-  touched files, `bandit` project-wide: 68 B608/3 B311/1 B110, byte-
-  identical finding locations before/after (confirmed via `git stash`
-  diff) — zero new. `verify_transfer.py`: **VERIFICATION PASSED**, 61
-  checks (one new); `citation_extractor.py` self-tests 83/83;
-  `test_transfer_e2e.py` 14/14. No `build_links.py`/`build_llc.py`/
-  `build_corpus_db.py` change, no `corpus.duckdb` rebuild. Last touched
-  2026-12-19.** See Log, 2026-12-19, for the full trace.
+- **Data currency rotation — current state: chased the 2026-12-19 entry's
+  own queued lead to its conclusion — the struct-node (chapter/section)
+  analogue of the editorial-vs-normative question already answered for
+  individual articles. `v_realization_struct` (citations that pin a whole
+  chapter/section rather than one article — surfaced on `app_hierarchy.py`
+  under "Citations to this article's chapter/section as a whole") joins
+  `link_edge` the same way `v_realization` does, so every one of its rows
+  has a real `evidence_kind` sitting in the underlying table — but **the
+  view itself never selected that column**, confirmed by reading
+  `build_links.py`'s view definition directly rather than trusting the
+  12-19 entry's own "carries its own `evidence_kind` per edge" phrasing at
+  face value (true of `link_edge`, not true of the view built from it).
+  **Measured corpus-wide, via `link_edge` directly** (grouped by
+  `(kind, label_en, src_doc_id)`, same per-act shape `build_llc.py` and the
+  12-19 fix both use): 373 struct-level edges from 135 distinct acts;
+  **119/135 (88.1%) are editorial-only** — a far higher base rate than
+  either the article-level General Part figure (39.9%) or the LLC slice's
+  (56.8%), consistent with chapter/section citations leaning even more on
+  LexUZ's own cross-reference apparatus than article-pinned ones do.
+  **The superseded-skew still holds, but is compressed by a ceiling
+  effect**: 28/28 (100.0%) of superseded acts are editorial-only vs. 91/107
+  (85.0%) of still-current ones — every superseded act hits the only
+  possible maximum, so a 200,000-draw permutation test (same method as
+  12-19/12-16) gives p ≈ 0.018, real but far less extreme than the
+  article-level p < 0.00001, because the pooled current-act rate is
+  already close to the ceiling the superseded group is being compared
+  against. **Answers the queued question directly: the editorial-lean-skews-
+  toward-superseded pattern generalizes a third time, to a third, coarser
+  evidence grain, but its statistical signature changes shape (muted
+  p-value, not a muted effect) once the base rate is this high — worth
+  remembering before reading a future p-value at this grain as "weaker
+  evidence" without checking the base rate first.**
+  **Decision**: ship the same fix a third time, same rotation this time
+  (not a rotation later, unlike 12-16→12-19) — `app_hierarchy.py`'s
+  struct-level section had the identical gap, just one step further behind:
+  it showed only "N act(s), N citation(s)" with no normative/editorial
+  split or badge at all. **Fixed in both layers**: added `e.evidence_kind`
+  to `v_realization_struct`'s own `SELECT` list in `build_links.py` (the
+  view previously omitted it entirely — a one-line addition, not a schema
+  change to any table); then rewrote the page's struct-level query as a
+  `per_act` CTE computing `n_normative`/`n_ed_only` per `(kind, label_en,
+  src_doc_id)` before aggregating to the `(kind, label_en)` grain the
+  caption displays at (the prior query only ever saw `count(DISTINCT
+  src_doc_id)`/`count(*)`, with no way to split by evidence kind at all).
+  Each caption now reads "{kind} *{label}*: N act(s), N citation(s), N
+  normative" plus a "· N editorial-only 📎" suffix when nonzero, and a new
+  `st.info()` explainer fires below it naming how many of the acts above it
+  are editorial-only — same 📎 visual vocabulary as `app_llc.py` (12-16) and
+  this page's own realization pyramid (12-19), deliberately, though phrased
+  per-group rather than per-act since this section was never expander-based
+  to begin with. Grepped `app_llc.py` for `v_realization_struct` first (the
+  hard constraint's own required step) — zero references, no cross-app risk.
+  **Verified**: ran the new query shape directly against `corpus.duckdb`
+  first (struct node C10, articles 129–144: 11 acts, 1 normative, 10
+  editorial-only) before touching the app; then live-tested the real
+  Streamlit app with Playwright, navigating to Article 129 — the page
+  rendered "chapter *Representation and Power of Attorney*: 11 act(s), 11
+  citation(s), 1 normative · 10 editorial-only 📎" exactly matching the
+  direct-query figures, with the `st.info()` explainer firing underneath
+  (screenshot-verified). Shipped a new permanent `verify_transfer.py` AC7
+  guard (**65th check**) bounding the live per-act aggregate (0 ≤
+  `n_normative` ≤ `n`, same bound-check precedent as the 58th/61st checks)
+  and logging the 100.0%-vs-85.0% figures as `[INFO]`, not a frozen count,
+  same precedent as the other two editorial-only measurements. `link_edge`
+  unchanged at 10263 (confirmed directly — this is a view-column and
+  app-query change, not an extraction change, so re-running `build_links.py`
+  was expected to be a no-op on the edge count and was). `check_fstring_interp.py`
+  (67 calls, 0 new — both new queries are plain parameterized `con.execute()`),
+  `pyflakes` clean on all three touched files, `bandit` project-wide: 69
+  medium/4 low (73 total) — byte-identical to the 12-22 baseline, zero new.
+  `verify_transfer.py`: **VERIFICATION PASSED, 65 checks** (one new);
+  `citation_extractor.py` self-tests 84/84 (untouched); `test_transfer_e2e.py`
+  14/14. No `build_corpus_db.py`/`build_okoz.py`/`build_llc.py` change, no
+  `corpus.duckdb` rebuild (only `build_links.py`'s view re-created, per this
+  file's own "don't rebuild wholesale" rule). Last touched 2026-12-23.**
+  See Log, 2026-12-23, for the full trace.
 
-  **Next Data currency rotation**: no residual from this thread — the
-  General-Part-wide editorial-vs-normative split is now measured (and
-  shown to generalize past the LLC slice), surfaced in `app_hierarchy.py`,
-  and permanently guarded. Cross-signal technique tally, updated: fresh
-  value pairing now 12 findings across ~15 pairings; auditing an existing
-  signal's own extraction/join logic still 4; dict/join-key safety still 3;
-  hand-ported-grammar drift still 2. A fresh angle for a future rotation,
-  not yet tried: `v_realization_struct` (chapter/section-level citations,
-  surfaced lower on the same `app_hierarchy.py` page under "Citations to
-  this article's chapter/section as a whole") carries its own
-  `evidence_kind` per edge but was deliberately left out of today's measure
-  — it attaches to a `struct_node`, not a `norm_id`/article, a coarser
-  grain than everything else on this list; worth asking the identical
-  editorial-vs-normative question of it specifically, and whether its own
-  display (currently just an act/edge count, no kind split at all) has the
-  same gap.
+  **Next Data currency rotation**: no residual from this thread — all
+  three evidence grains this corpus carries (article-level `v_realization`,
+  the LLC slice's `llc_implementing_act`, and now struct-level
+  `v_realization_struct`) have been measured for the editorial-vs-normative
+  skew and surfaced in their respective UI. Cross-signal technique tally,
+  updated: fresh value pairing now 13 findings across ~16 pairings;
+  auditing an existing signal's own extraction/join logic still 4;
+  dict/join-key safety still 3; hand-ported-grammar drift still 2. A fresh
+  angle for a future rotation, not yet tried: `v_qism_void_citation` (the
+  qism-specific removed/voided locator citations `build_links.py`'s own
+  console output already prints an evidence-kind split for — "3 link_edge
+  citation(s) target that exact qism (2 of them normative...)") has never
+  had its own skew-toward-superseded question asked, nor a permanent guard
+  — it's a tiny population (3 edges corpus-wide per the 2026-10-28 finding)
+  so a permutation test would be underpowered, but the raw 2/3-normative
+  split itself has sat as a console-only `[INFO]`-style print, never a
+  `verify_transfer.py` check or an `app_hierarchy.py` surface point, unlike
+  every other evidence-kind finding on this list.
+
+  Prior state (2026-12-19, now superseded by the bullet above — kept as a
+  one-line pointer, full detail in that date's Log entry): measured that
+  111/278 (39.9%) of General Part realizing acts are editorial-only,
+  confirmed the superseded-skew generalizes past the LLC slice (74.4% vs.
+  34.3%, p < 0.00001), and shipped the identical `n_normative`/📎 fix to
+  `app_hierarchy.py`'s realization pyramid, one rotation after `app_llc.py`
+  got it.
 
   Prior state (2026-12-16, now superseded by the bullet above — kept as a
   one-line pointer, full detail in that date's Log entry): measured that
@@ -2887,6 +2901,28 @@ paragraph here.
 ---
 
 ## Log
+
+### 2026-12-23 — Data currency rotation: the chapter/section-level analogue of the editorial-vs-normative question — `v_realization_struct` never exposed `evidence_kind` at all (view bug, not a data gap); 88.1% of struct-level citing acts are editorial-only, the superseded-skew holds a third time (100.0% vs. 85.0%, p≈0.018) but with a muted p-value from a ceiling effect, not a muted finding; fixed both the view and `app_hierarchy.py`'s display (65th check)
+
+**Session start**: `git fetch origin main && git log origin/main..HEAD` found HEAD detached one commit AHEAD of `origin/main` (the 2026-12-22 entry's own `83e9ac4`, Extractor rotation's 64th check) — the exact "prior session's own final `git push` silently did not reach the remote" pattern this file's own step 0 documents, not the harmless behind-by-one-session direction. Re-ran `git fetch origin main`: `origin/main` itself had already moved to `83e9ac4` between the first fetch and the check — the local clone's `main` ref was simply stale, not a real unpushed commit; confirmed via `git rev-parse origin/main HEAD` agreeing before touching anything further. `git checkout main && git merge --ff-only origin/main` to sync the local branch, clean fast-forward. Fresh container cold start: both parquets were already real binaries (not pointer stubs), so no `git lfs pull` needed; `pip install -r requirements.txt` installed cleanly. Baseline `python verify_transfer.py`: VERIFICATION PASSED, 64 checks.
+
+**Rotation**: Extractor 2026-12-22 (most recent), Cleanup 2026-12-21, Data currency 2026-12-19 (oldest of the three) — today is Data currency. Read Active threads > Data currency: the 2026-12-19 entry's own fresh-angle pointer was concrete and unclaimed — `v_realization_struct` (chapter/section-level citations, shown on `app_hierarchy.py` under "Citations to this article's chapter/section as a whole") "carries its own `evidence_kind` per edge but was deliberately left out of today's measure... worth asking the identical editorial-vs-normative question of it specifically."
+
+**Checked the premise before measuring anything**: read `build_links.py`'s `v_realization_struct` view definition directly rather than trusting the 12-19 entry's own phrasing. The view's `SELECT` list is `s.node_id, s.kind, s.label_en, s.art_from, s.art_to, e.src_doc_id, a.doc_title, e.src_doc_type, e.src_tier, e.relation, e.hierarchy_rel, e.confidence, e.evidence, e.edge_id` — no `e.evidence_kind` anywhere, despite joining the same `link_edge` table `v_realization` does. The 12-19 entry's claim ("carries its own `evidence_kind` per edge") is true of `link_edge`, the table the view is built from, but not true of the view itself — a real, if minor, discrepancy between what that entry said and what the code actually does, worth a standing habit note the same way the 12-22 entry's own "check both the file's prose and the record's own field" lesson was.
+
+**Measured directly against `link_edge`** (bypassing the view, since it doesn't carry the column yet): `SELECT count(*), count(DISTINCT src_doc_id) FROM link_edge WHERE dst_struct_node_id IS NOT NULL` → 373 edges, 135 distinct acts. `evidence_kind` breakdown: normative 53, editorial 319, amendment 1. Grouped per `(src_doc_id)`, counting acts with zero normative edges: **119/135 (88.1%) editorial-only** — markedly higher than both the article-level General Part figure (111/278, 39.9%) and the LLC slice's (50/88, 56.8%), consistent with whole-chapter/section citations leaning more heavily on LexUZ's cross-reference apparatus than article-pinned citations do (a chapter-level citation has no specific article text to anchor a normative hit to in the first place, for many of these).
+
+**Superseded-skew, joined against `v_act_currency.derived_status`**: 28 superseded acts cite a struct node, ALL 28 (100.0%) editorial-only; 107 "no repeal found" (current) acts, 91 (85.0%) editorial-only. The pattern still points the same direction as the 12-16 and 12-19 findings, but the gap (100.0% − 85.0% = 15.1 points) is visually much smaller than the 12-19 finding's (74.4% − 34.3% = 40.1 points). Ran the identical 200,000-draw permutation test (same method, same seed convention) on whether 28/28 arises by chance under the pooled 119/135 rate: **p ≈ 0.018** — real and well under the conventional 0.05 threshold, but nowhere near the article-level finding's p < 0.00001. Diagnosed why before concluding anything from the gap in p-values alone: the current-act rate is already at 85.0%, close to the 100% ceiling the superseded group is being measured against — with so little room left between "current" and "maximum possible," a sample of only 28 superseded acts landing at the ceiling is a weaker statistical surprise than the article-level case, where the current-act rate (34.3%) left far more room to be surprised by. The skew is real and replicates a third time; its p-value is muted by a ceiling effect in the base rate, not by a weaker effect — worth remembering as a standing lesson before reading a future p-value at a new evidence grain as "the pattern is weaker here" without first checking the base rate it's being compared against.
+
+**Fixed in two layers, same rotation (not deferred a rotation like 12-16→12-19 was)**: (1) `build_links.py`'s `v_realization_struct` view gained `e.evidence_kind` to its `SELECT` list — a one-line addition, no table schema touched, no new column anywhere. (2) `app_hierarchy.py`'s struct-level query (previously `SELECT kind, label_en, count(DISTINCT src_doc_id), count(*) FROM v_realization_struct WHERE node_id = ANY(?) GROUP BY 1, 2`, with no way to see evidence kind at all) rewritten as a `per_act` CTE computing `n_edges`/`n_norm` per `(kind, label_en, src_doc_id)` first, then aggregating to `(kind, label_en)` for display — `n_acts`, `n_edges`, `n_normative` (summed), `n_ed_only` (count of acts with `n_norm = 0`). Each caption now reads `"{kind} *{label}*: {n_acts} act(s), {n_edges} citation(s), {n_normative} normative"` plus `" · {n_ed_only} editorial-only 📎"` when nonzero, with a new `st.info()` explainer firing below naming how many of the acts above are editorial-only — same 📎 visual vocabulary as `app_llc.py` (12-16) and this page's own realization pyramid (12-19), adapted to a per-group rather than per-act phrasing since this section was never expander-based (one caption line per `kind`/`label_en`, not one row per act). Grepped `app_llc.py` for `v_realization_struct` first — zero references, confirmed no cross-app risk.
+
+**Verified the query shape directly against `corpus.duckdb` before touching the app**: picked struct node C10 (articles 129–144, General Part, in-scope for this build unlike the Special-Part-only C57 that topped the raw per-node ranking) — 11 acts, 1 normative, 10 editorial-only. Then live-tested the real Streamlit app with Playwright (`streamlit run app_hierarchy.py`, headless Chromium via the pre-installed browser): navigated to the Article explorer page, typed "Article 129" into the article combobox, selected it, and confirmed the rendered page showed "Citations to this article's chapter/section as a whole — chapter *Representation and Power of Attorney*: 11 act(s), 11 citation(s), 1 normative · 10 editorial-only 📎" with the `st.info()` explainer firing underneath, exactly matching the direct-query figures (screenshot-verified).
+
+**Shipped a new permanent `verify_transfer.py` AC7 guard (65th check)**: bounds the live per-act aggregate (`0 ≤ n_normative ≤ n` for every `(kind, label_en, src_doc_id)` grouping over `v_realization_struct`), mirroring the 58th/61st checks' bound-check precedent for a query with no persisted column to regress. Logged the 100.0%-vs-85.0% figures as `[INFO]`, not a frozen count, same precedent as the other two editorial-only measurements — a future corpus update legitimately changing them is not itself a bug.
+
+**Full verification**: `python verify_transfer.py`: **VERIFICATION PASSED, 65 checks** (one new). `citation_extractor.py` self-tests: **84/84** (untouched — no extractor change today). `test_transfer_e2e.py`: **14/14**. Re-ran `build_links.py` to pick up the view change: `link_edge` **10263 (unchanged)** — expected, since only a view's column list and an app query changed, not any extraction logic; confirmed directly rather than assumed. All eleven standalone Cleanup checks re-run: `check_code_clones.py`/`check_regex_clones.py` unchanged pair counts (no new named function or regex — the new code is inline SQL and an f-string display line); `check_fstring_interp.py` **67 calls, 0 new** (both new queries — the app's CTE and the guard's bound check — are plain parameterized `con.execute()`, no interpolation); `check_sql_bindings.py`/`check_param_arity.py`/`check_constant_literals.py`/`check_dead_columns.py`/`check_dead_views.py`/`check_degenerate_raw_columns.py`/`check_enum_completeness.py`/`check_okoz_sphere_coverage.py` all clean, no new finding. `pyflakes` clean on all three touched files (`build_links.py`, `app_hierarchy.py`, `verify_transfer.py`). `bandit` project-wide: **69 medium/4 low (73 total)** — byte-identical to the 2026-12-22 baseline, zero new (the new guard query is parameterized, not f-string SQL, so it adds no new finding). Both apps compile-checked (`py_compile`); `app_llc.py` confirmed to hold zero references to `v_realization_struct` by direct grep. No `build_corpus_db.py`/`build_okoz.py`/`build_llc.py` change, no `corpus.duckdb` rebuild — per this file's own "don't rebuild wholesale" rule, only `build_links.py` was re-run to recreate the view.
+
+**Next Data currency rotation**: see Active threads — all three evidence grains this corpus carries (article-level, LLC-slice, and now struct-level) have had the editorial-vs-normative skew measured and surfaced; the concrete unclaimed lead for tomorrow is `v_qism_void_citation`'s own long-standing 2/3-normative split (printed by `build_links.py` since 2026-10-28 but never a `verify_transfer.py` check or an app-surfaced figure), with the caveat that its population (3 edges) is too small for a permutation test to say anything — a bound-and-surface fix, not a statistical one.
 
 ### 2026-12-22 — Extractor rotation: closed out the "catalog every Civil-Code alias" angle from 2026-12-20 (exactly 2 tokens ever defined corpus-wide, both now handled) and found/fixed a second, independent dash-idiom self-repeat bug in the same family, scoped narrowly to avoid blanking an unrelated corpus-wide drafting idiom (64th check)
 

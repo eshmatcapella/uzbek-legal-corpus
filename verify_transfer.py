@@ -1604,6 +1604,51 @@ def main() -> int:
             f"{gp_sup_ed}/{gp_sup} ({100*gp_sup_ed/gp_sup:.1f}%) superseded vs. "
             f"{gp_cur_ed}/{gp_cur} ({100*gp_cur_ed/gp_cur:.1f}%) still-current")
 
+        # Struct-node (chapter/section-level) analogue added 2026-12-23 (Data
+        # currency rotation): v_realization_struct's underlying link_edge rows
+        # always carried evidence_kind, but the view never exposed it, so
+        # app_hierarchy.py's "Citations to this article's chapter/section as a
+        # whole" section had no editorial-vs-normative split at all -- a coarser
+        # grain than v_realization (attaches to a struct_node, not a norm_id),
+        # left out of the 2026-12-19 measurement above on purpose. Same two-part
+        # precedent as that one: bound the live per-act aggregate the fixed
+        # app_hierarchy.py query now computes, and log (not freeze) the skew.
+        struct_bad_bounds = con.execute("""
+            WITH per_act AS (
+                SELECT src_doc_id, kind, label_en,
+                       count(*) AS n,
+                       count(*) FILTER (WHERE evidence_kind = 'normative') AS n_normative
+                FROM v_realization_struct
+                GROUP BY 1, 2, 3
+            )
+            SELECT count(*) FROM per_act
+            WHERE n_normative IS NULL OR n_normative < 0 OR n_normative > n
+        """).fetchone()[0]
+        check(struct_bad_bounds == 0,
+              "every chapter/section-level realizing act's live normative/total "
+              "citation count (app_hierarchy.py's struct-level section) is a "
+              "real count between 0 and its total inclusive")
+        st_sup, st_sup_ed, st_cur, st_cur_ed = con.execute("""
+            WITH per_act AS (
+                SELECT e.src_doc_id, c.derived_status,
+                       count(*) FILTER (WHERE e.evidence_kind = 'normative') AS n_normative
+                FROM link_edge e
+                LEFT JOIN v_act_currency c ON c.doc_id = e.src_doc_id
+                WHERE e.dst_struct_node_id IS NOT NULL
+                GROUP BY 1, 2
+            )
+            SELECT count(*) FILTER (WHERE derived_status = 'superseded'),
+                   count(*) FILTER (WHERE derived_status = 'superseded' AND n_normative = 0),
+                   count(*) FILTER (WHERE derived_status IS DISTINCT FROM 'superseded'),
+                   count(*) FILTER (WHERE derived_status IS DISTINCT FROM 'superseded'
+                                     AND n_normative = 0)
+            FROM per_act
+        """).fetchone()
+        log(f"  [INFO] Struct-node (chapter/section) realizing acts, "
+            f"editorial-only (n_normative=0) rate: "
+            f"{st_sup_ed}/{st_sup} ({100*st_sup_ed/st_sup:.1f}%) superseded vs. "
+            f"{st_cur_ed}/{st_cur} ({100*st_cur_ed/st_cur:.1f}%) still-current")
+
     # ---------------------------------------------------------------- report
     log("\nreconciliation detail (articles needing a human decision):")
     for kind, key, detail in con.execute("""

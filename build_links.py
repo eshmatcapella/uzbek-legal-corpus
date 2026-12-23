@@ -507,12 +507,17 @@ def main() -> int:
         WHERE e.dst_doc_id = {cx.DOC_GENERAL}
     """)
     # Chapter/section-level citations, which attach to a structural node rather
-    # than to one article.
+    # than to one article. `evidence_kind` added 2026-12-23 (Data currency
+    # rotation): the view's underlying link_edge rows always carried it, but
+    # the view itself never exposed it, so app_hierarchy.py's struct-level
+    # section had no way to show the same editorial-vs-normative split as
+    # the article-level pyramid. See DAILY_REVIEW.md for the measurement.
     con.execute("""
         CREATE OR REPLACE VIEW v_realization_struct AS
         SELECT s.node_id, s.kind, s.label_en, s.art_from, s.art_to,
                e.src_doc_id, a.doc_title AS src_doc_title, e.src_doc_type, e.src_tier,
-               e.relation, e.hierarchy_rel, e.confidence, e.evidence, e.edge_id
+               e.relation, e.hierarchy_rel, e.confidence, e.evidence,
+               e.evidence_kind, e.edge_id
         FROM struct_node s
         JOIN link_edge e ON e.dst_struct_node_id = s.node_id
         JOIN act a       ON a.doc_id = e.src_doc_id

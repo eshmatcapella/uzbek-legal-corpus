@@ -408,14 +408,37 @@ def page_article() -> None:
         ) SELECT node_id FROM up
     """, [node_id])
     node_ids = [r[0] for r in chain]
+    # n_normative/n_ed_only added 2026-12-23 (Data currency rotation): the
+    # same editorial-vs-normative honesty gap app_llc.py (2026-12-16) and
+    # this page's own realization pyramid (2026-12-19) fixed applies at this
+    # coarser chapter/section grain too — see DAILY_REVIEW.md for the
+    # corpus-wide measurement (88.1% of acts citing a struct node are
+    # editorial-only, 100% of superseded ones vs. 85.0% of still-current).
     struct_hits = q("""
-        SELECT kind, label_en, count(DISTINCT src_doc_id), count(*)
-        FROM v_realization_struct WHERE node_id = ANY(?) GROUP BY 1, 2
+        WITH per_act AS (
+            SELECT kind, label_en, src_doc_id,
+                   count(*) AS n_edges,
+                   count(*) FILTER (WHERE evidence_kind = 'normative') AS n_norm
+            FROM v_realization_struct
+            WHERE node_id = ANY(?)
+            GROUP BY 1, 2, 3
+        )
+        SELECT kind, label_en, count(DISTINCT src_doc_id) AS n_acts,
+               sum(n_edges) AS n_edges, sum(n_norm) AS n_normative,
+               count(*) FILTER (WHERE n_norm = 0) AS n_ed_only
+        FROM per_act GROUP BY 1, 2
     """, [node_ids])
     if struct_hits:
         st.markdown("#### Citations to this article's chapter/section as a whole")
-        for kind, label, n_acts, n_edges in struct_hits:
-            st.caption(f"{kind} *{label}*: {n_acts} act(s), {n_edges} citation(s)")
+        for kind, label, n_acts, n_edges, n_normative, n_ed_only in struct_hits:
+            ed_note = f" · {n_ed_only} editorial-only 📎" if n_ed_only else ""
+            st.caption(f"{kind} *{label}*: {n_acts} act(s), {n_edges} citation(s), "
+                       f"{n_normative} normative{ed_note}")
+            if n_ed_only:
+                st.info(f"{n_ed_only} of these {n_acts} act(s) cite this chapter/"
+                        "section only via LexUZ's own editorial cross_references "
+                        "apparatus, not their own article text — weaker evidence "
+                        "that those acts substantively reference this provision.")
 
 
 # ---------------------------------------------------------------------------
