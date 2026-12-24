@@ -1483,6 +1483,78 @@ def main() -> int:
             log(f"  [INFO] {len(margins)} date+fuzzy rows; margin over runner-up "
                 f"min {min(margins):.3f}, max {max(margins):.3f}")
 
+        # Cleanup rotation, 2026-12-24: picked up the 2026-12-21 entry's own
+        # queued, not-yet-scoped lead -- design what "independently
+        # corroborate a title-match" would mean for `repeal_clause`'s
+        # DOMINANT tiers (`date+title` 710 rows, `date+substring` 81 rows),
+        # which the `documents/full_text` technique above never reached
+        # (that session only re-ran the already-invalidated `boʻlim`
+        # Roman-numeral check against it, 0/15 "found", same as the
+        # 2026-12-13 baseline). Scoped a fresh, direct analogue of the
+        # `article_amendment` target-article-number audits (2026-12-10/
+        # -18/-21): of `date+title`/`date+substring`'s 498 target_locator
+        # rows (specific-article/qism/boʻlim repeals, not whole-act voids),
+        # 409 name one or more "<N>-modda" article number(s) of the
+        # resolved (`dst_doc_id`) act itself -- check whether that number
+        # literally appears in `documents/full_text` for that same act.
+        # **Measured: 269/409 (65.8%) "found", 140/409 (34.2%) "missing"
+        # -- but hand-tracing concrete cases on BOTH sides shows this
+        # signal is invalid in BOTH directions, for repeal_clause
+        # specifically, unlike article_amendment:**
+        # (1) "missing" is frequently the CORRECT, expected outcome of a
+        # successfully-applied repeal, not a gap: doc -2456411 (a "various
+        # qonun hujjatlariga oʻzgartish" omnibus act, article_count=25)
+        # has repeal_clause rows voiding its own articles 19/21/22/25 --
+        # all four are entirely absent from its current full_text, with
+        # ZERO residual trace (confirmed directly: the text runs straight
+        # from "18-modda. ..." to "20-modda. ...", no gap marker at all).
+        # Unlike `article_amendment` (a modification, which leaves the
+        # article present in a new form), a `repeal_clause` void REMOVES
+        # the heading from LexUZ's own scrape entirely -- so checking for
+        # post-repeal presence is backwards for this table.
+        # (2) Some "missing" rows are instead the already-documented raw-
+        # scrape-truncation class (-7367697/-1107894, 2026-09-30/-12-10),
+        # now found a THIRD time, on this tier: doc -1421428 is recorded
+        # `article_count=1` (480-byte full_text) yet its own closing clause
+        # literally reads "...14-modda. Ushbu Qonun ... kuchga kiradi" --
+        # proving real articles 2-13 exist and were simply never scraped,
+        # exactly why target_locator numbers 2/3/6/10/11 "miss" for it.
+        # (3) Some "missing" rows are neither of the above: doc -6446817
+        # ("Davlat qarzi toʻgʻrisida", article_count=61) numbers its own
+        # articles as bare "56. ..." with NO "modda" word anywhere in its
+        # own full_text at all -- a genuine heading-FORMAT difference, not
+        # a content gap, that no "-modda"-anchored search can ever detect.
+        # (4) Conversely, "found" doesn't mean real corroboration either --
+        # confirmed a false-positive mechanism symmetric to (3): doc
+        # -2640977's full_text contains "...turadi. Oʻ.R.JK. 1945-moddasiga
+        # koʻra..." -- an inline cross-reference to the CRIMINAL Code's
+        # own article 1945 (impossible as this short act's own heading),
+        # sitting right after a sentence-ending period the same way a real
+        # heading would. A broader corpus-wide probe built to quantify this
+        # (`max "<N>-modda." heading found` vs `article_count`, all 24,267
+        # `documents/` rows) was tried and DISCARDED for the same reason --
+        # of 672 raw mismatches, the single largest (doc -2640977 itself,
+        # max-found 1945 vs article_count 1) is this exact false positive,
+        # not a real finding; the technique cannot tell its own genuine
+        # headings from embedded Vedomosti/cross-code citations without a
+        # materially more sophisticated heading classifier than a regex
+        # anchored on sentence-boundary punctuation alone, so no number
+        # from that probe is trustworthy enough to report, let alone guard.
+        # **Decision: no new `verify_transfer.py` check shipped** -- a
+        # guard built on a signal proven wrong in both directions would be
+        # worse than no guard (confident-looking noise), the same
+        # conclusion the 2026-12-13 `boʻlim` finding already reached, now
+        # independently reached for `modda` too, by a different and more
+        # thoroughly root-caused route. This comment is the record, same
+        # convention as that one, so a future session doesn't re-spend a
+        # day re-discovering the same three-way confound. Not yet tried:
+        # a heading classifier that requires the text *following* the
+        # number to look like a real title (a capitalized phrase ending
+        # before the next full stop, not a continuing lowercase sentence)
+        # rather than trusting punctuation context alone -- a concrete,
+        # unscoped angle for whoever picks this up next, should a cheap
+        # win turn out to exist after all.
+
         sup = con.execute(
             "SELECT count(DISTINCT doc_id) FROM v_act_currency WHERE derived_status='superseded'"
         ).fetchone()[0]

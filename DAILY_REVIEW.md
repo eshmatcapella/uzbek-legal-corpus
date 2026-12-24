@@ -835,78 +835,74 @@ paragraph here.
   and closed; its `act.doc_number` side finding was likewise already
   closed by Cleanup's 2026-12-15 session, see Backlog history.)
 
-- **Cleanup rotation — current state: picked up the 2026-12-18 entry's own
-  fresh-angle pointer verbatim — mine `documents/`'s `full_text` as a second,
-  wholly independent corroboration source for `article_amendment`
-  resolutions (it shares no code with `text_by_doc`/`cc_blocks()`, unlike
-  the project's own `RE_CLAUSE`/`_expand` reuse, which only shares the
-  extraction grammar, not the text source). Applied it to BOTH tiers that
-  had never had this exact check: **the dominant tier `date+cc-clause-match`
-  (478 rows) — 478/478 (100%) independently corroborate against `full_text`,
-  zero disagreement with `text_by_doc`**, a clean out-of-band confirmation
-  of a tier whose own precision had only ever been checked by construction
-  (`cc_blocks()`'s own build-time logic) or indirectly (the 2026-10-08
-  host==target audit). Shipped as a new permanent `verify_transfer.py` guard.
-  **And re-ran the 2026-12-10 weak-tier audit (`date+civil-code-title`/
-  `date+sole-law-cc-mention`, 95 rows) against `full_text` instead of
-  `text_by_doc`, which changed the real answer**: 81/95 (85.3%) now
-  corroborate, up from 80/95 — one of the 15 rows the 2026-12-10 entry
-  attributed to a genuine raw-scrape gap, `event_id` 164 (target article
-  181, doc -7367697), is NOT actually missing from the raw data; "181-modda."
-  sits entirely inside that row's `article_title` field, which `text_by_doc`'s
-  article_text-only reconstruction never reaches but `full_text` does — the
-  same title-exclusion shape the 2026-12-18 finding already named, just a
-  second, independent instance of it, on a different tier. Corrected the
-  2026-12-10 entry's blanket "zero occurrences... anywhere" claim in place
-  (it was checking `article_text` only) and upgraded that check's own text
-  source to `full_text`; the remaining 14 uncorroborated rows re-confirmed
-  absent from `full_text` too, still both inside the same 2 known-gap docs.
-  **Separately, found and fixed a second occurrence of the 2026-12-10
-  unpushed-commit git issue** (this session's own cold start, not a Cleanup
-  check): recovered 2026-12-20's orphaned commit the same way as before, and
-  — since this entry's own prior text said a second occurrence "needs a real
-  fix, not just detection" — fixed it procedurally: step 5 above now ends
-  every session with an explicit push-landed verification. **Also fixed a
-  real `requirements.txt` drift**: `check_okoz_sphere_coverage.py`/
-  `check_degenerate_raw_columns.py` (2026-12-12/-15) both import `pyarrow`
-  directly but neither session pinned it, exactly the gap the 2026-11-17
-  fix's own trailing note warned about — a genuinely fresh container's cold
-  start hit `ModuleNotFoundError` on both; pinned `pyarrow==26.0.1`.
-  Re-ran all sixteen repeatable checks plus `verify_transfer.py`'s own
-  (now 63) inline checks and `test_transfer_e2e.py` (14/14) as baseline
-  after every change: zero new findings beyond the two intended new guards,
-  zero regressions (`pyflakes`/`vulture` clean; `bandit` 68 medium/4 low,
-  same 72 total; `check_fstring_interp.py` 66 calls, 0 new — both new
-  queries are plain parameterized `con.execute()`, no f-string SQL added;
-  `check_sql_bindings.py` 132 queries/`check_param_arity.py` 220 calls, both
-  clean; `check_code_clones.py`/`check_regex_clones.py` unchanged pair
-  counts). No `build_links.py` change and no `corpus.duckdb` rebuild — both
-  tiers' real resolutions were already correct; only `verify_transfer.py`,
-  `requirements.txt`, and this file changed. Last touched 2026-12-21.** See
-  Log, 2026-12-21, for the full trace.
+- **Cleanup rotation — current state: picked up the 2026-12-21 entry's own
+  queued, not-yet-scoped lead — design what "independently corroborate a
+  title-match" would mean for `repeal_clause`'s dominant tiers (`date+title`
+  710 rows, `date+substring` 81 rows) against `documents/full_text`. Scoped
+  it as a direct structural analogue of the `article_amendment`
+  target-article-number audits: of the 498 `target_locator` rows naming a
+  specific article/qism/boʻlim of the resolved act, 409 name one or more
+  "`<N>-modda`" article numbers — checked whether each number appears in the
+  resolved act's own `full_text`. **269/409 (65.8%) "found," 140/409 (34.2%)
+  "missing"** — but hand-tracing concrete cases on both sides found the
+  signal is invalid in BOTH directions, for reasons specific to repeal (vs.
+  amendment): **(1)** "missing" is often the CORRECT outcome of a
+  successfully-applied repeal — doc -2456411's articles 19/21/22/25 are
+  voided by later repeal_clause rows and are entirely, cleanly absent from
+  its current `full_text` (text runs straight from heading 18 to heading 20,
+  zero residual trace) — unlike amendment, which modifies in place and
+  leaves the article present, a repeal physically removes the heading from
+  LexUZ's own scrape, so presence-checking is backwards for this table.
+  **(2)** some "missing" rows are the already-documented raw-scrape-
+  truncation class (-7367697/-1107894), found a third time: doc -1421428 is
+  recorded `article_count=1` yet its own closing clause reads "...14-modda.
+  Ushbu Qonun ... kuchga kiradi," proving real articles 2–13 exist and were
+  simply never scraped. **(3)** some are a pure heading-FORMAT difference:
+  doc -6446817 numbers its own provisions as bare "56. ..." with no word
+  "modda" anywhere in it at all, undetectable by any `-modda`-anchored
+  search regardless of punctuation tuning. **(4)** "found" is equally
+  unreliable — built and ran a corpus-wide probe (`max heading found` vs.
+  `article_count`, all 24,267 `documents/` rows) to try to generalize this
+  into a new check, and discarded it: its single largest "mismatch" (doc
+  -2640977, max-found 1945) is an inline cross-reference to the CRIMINAL
+  Code's own article 1945, not this short act's own heading — the technique
+  cannot separate a document's own heading from an embedded cross-code
+  citation using sentence-boundary punctuation alone. **Decision: no new
+  `verify_transfer.py` check shipped** — a guard built on a signal wrong in
+  both directions would be confident-looking noise, the same conclusion the
+  2026-12-13 `boʻlim` finding already reached for a different reason, now
+  independently reached for `modda` too. Documented as a `verify_transfer.py`
+  comment (same no-guard-needed precedent as that entry), not a runtime
+  check. No functional code changed: `verify_transfer.py` gained a comment
+  only, 65 checks unchanged; `test_transfer_e2e.py` 14/14; all eleven
+  standalone Cleanup checks re-run clean, zero new finding, zero regression
+  from the 2026-12-23 baseline (`check_fstring_interp.py` still 67 calls,
+  `check_sql_bindings.py` still 134 queries). No `build_links.py` change, no
+  `corpus.duckdb` rebuild. Last touched 2026-12-24.** See Log, 2026-12-24,
+  for the full trace.
 
-  **Next Cleanup rotation**: re-run all sixteen standalone checks plus
-  `verify_transfer.py`'s now-63 inline checks. No residual from today's own
-  thread — both the dominant- and weak-tier `article_amendment` corroboration
-  questions are now independently checked against `documents/full_text`, and
-  `event_id` 164's mischaracterization is corrected. `repeal_clause`'s own
-  dominant tiers (`date+title` 710 rows, `date+substring` 81 rows) have NOT
-  had an analogous independent-source check — unlike `article_amendment`,
-  `repeal_clause` resolves by matching the repealed act's TITLE/date, not a
-  target article number, so the identical RE_CLAUSE-over-full_text technique
-  doesn't transfer directly; a fresh angle worth designing, not yet
-  scoped, is what "independently corroborate a title-match" would even mean
-  here (e.g. re-deriving the quoted title from `full_text` via the same
-  `re_item_`/`re_clause_` the 2026-12-13 `date+fuzzy` audit already uses, and
-  difflib-scoring it the identical way, for the two tiers that currently
-  skip that scoring step entirely). The two 2026-12-02 `RE_SECTION_LIST`/
-  `RE_ROMAN_CHAPTER` gaps (see Backlog) remain open at their own documented
-  zero-impact scope. `DAILY_REVIEW.md` is still ~1MB+/13,000+ lines (today's
-  edit nets slightly smaller by compacting the 2026-12-18 paragraph below
-  into a one-liner, the same convention already used for older entries, but
-  this is incidental, not a deliberate trim pass) — that remains a
-  legitimate, well-scoped future Cleanup item whenever no higher-value
-  thread is available instead.
+  **Next Cleanup rotation**: the 2026-12-21 queued lead is now closed for
+  real — "what would independent corroboration mean for `repeal_clause`'s
+  dominant tiers" has a fully-reasoned answer ("not this, and not cheaply"),
+  not left unscoped. The `band` target_locator suffix (8 rows) was never
+  separately tried — low expected value given the `modda` result, not
+  pursued. A concretely-scoped angle for next time: a heading-vs-cross-
+  reference classifier that requires the text immediately after a candidate
+  number to look like a real title (a capitalized phrase ending before the
+  next full stop) rather than trusting preceding punctuation alone — if
+  buildable and tight, it would unlock both a real corpus-wide
+  `article_count`-accuracy check and a cleaner `modda`-presence signal,
+  though distinguishing "correctly repealed" from "never scraped" would
+  still need a second, independent signal this corpus may not carry.
+  `DAILY_REVIEW.md` remains ~1MB+/13,300+ lines, a standing low-priority item.
+
+  Prior state (2026-12-21, now superseded by the bullet above — kept as a
+  one-line pointer, full detail in that date's Log entry): mined
+  `documents/`'s `full_text` as a second, independent corroboration source
+  for `article_amendment`'s dominant tier (478/478, 100%) and re-ran the
+  weak-tier audit against it too (81/95, up from 80/95 — `event_id` 164
+  wasn't actually a scrape gap, just title-field-only text); fixed a
+  `requirements.txt` pyarrow drift and a second unpushed-commit git issue.
 
   Prior state (2026-12-18, now superseded by the bullet above — kept as a
   one-line pointer, full detail in that date's Log entry): discovered the
@@ -2497,6 +2493,32 @@ paragraph here.
   new check's `KNOWN` registry records it and fails loudly if its real
   value set ever changes. See Active threads (Cleanup rotation) and Log,
   2026-12-15, for the full measurement and the mutation-test proof.
+- **`documents.article_count` looks like it systematically undercounts for
+  acts with a severely truncated raw scrape, but a trustworthy corpus-wide
+  measurement of this is NOT yet built.** Found 2026-12-24 (Cleanup
+  rotation) while trying to corroborate `repeal_clause`'s `modda`
+  target_locator rows against `documents/full_text`: doc -1421428 is
+  recorded `article_count=1` yet its own closing clause reads "...14-modda.
+  Ushbu Qonun ... kuchga kiradi" (an entry-into-force clause is always the
+  LAST article), proving real articles 2-13 exist and were simply never
+  scraped — the same class as the already-documented -7367697/-1107894
+  `article_amendment` gaps, now seen on `documents.article_count` directly.
+  A same-day attempt to generalize this into a real corpus-wide check (max
+  "`<N>-modda.`" heading found anywhere in a doc's own `full_text`, vs. its
+  `article_count`, across all 24,267 `documents/` rows) was tried and
+  discarded: of 672 raw mismatches, the largest (doc -2640977) turned out to
+  be an inline cross-reference to the CRIMINAL Code's own article 1945, not
+  a real heading — sentence-boundary punctuation alone can't tell a
+  document's own heading from an embedded cross-code/Vedomosti citation.
+  **Not fixed, not measured at scale, not guarded** — the undercounting
+  phenomenon is real (hand-verified on at least -1421428, plus 15 more
+  `article_count=1` docs surfaced the same session, see Log 2026-12-24), but
+  no number from the discarded probe is trustworthy enough to report as a
+  corpus-wide rate. Needs a real heading-vs-citation classifier (require a
+  title-shaped continuation after the candidate number, not just preceding
+  punctuation) before this can be measured honestly — a concretely scoped,
+  not-yet-attempted angle for a future Cleanup rotation. See Active threads
+  (Cleanup rotation) and Log, 2026-12-24, for the full trace.
 - **`okoz/okoz_classifier.md` documents only 19 of the 21 OKOZ spheres the raw
   corpus actually uses (spheres 20 and 21 are completely undocumented).**
   Found 2026-12-12 via a new permanent Cleanup check, `check_okoz_sphere_
@@ -2901,6 +2923,27 @@ paragraph here.
 ---
 
 ## Log
+
+### 2026-12-24 — Cleanup rotation: scoped and ran the 2026-12-21 entry's own queued "independently corroborate a title-match" lead for `repeal_clause`'s dominant tiers — found the direct analogue of the `article_amendment` target-article audits is invalid for `repeal_clause`, for three distinct, hand-verified reasons; documented rather than guarded, no runtime check shipped
+
+**Session start**: `git fetch origin main && git log origin/main..HEAD` — HEAD was detached but matched `origin/main` exactly (`a27a343`, the 2026-12-23 Data currency entry below) via `git rev-parse origin/main HEAD main` — no unpushed-commit recovery needed this time. `git checkout main && git merge --ff-only origin/main` to sync the local branch, clean fast-forward (2 commits). Fresh container cold start: both parquets were git-lfs pointer stubs; `git lfs pull` then `pip install -r requirements.txt` installed cleanly, no drift. Baseline `python verify_transfer.py`: **VERIFICATION PASSED, 65 checks**.
+
+**Rotation**: Data currency 2026-12-23 (most recent), Extractor 2026-12-22, Cleanup 2026-12-21 (oldest of the three) — today is Cleanup. Read Active threads > Cleanup: the 2026-12-21 entry's own "Next" pointer was concrete but explicitly unscoped — `repeal_clause`'s dominant tiers (`date+title` 710 rows, `date+substring` 81 rows) have never had an independent-source corroboration check the way `article_amendment`'s tiers got on 2026-12-10/-18/-21, because `repeal_clause` resolves by matching the repealed act's TITLE/date rather than a target article number, so the identical `RE_CLAUSE`-over-`full_text` technique "doesn't transfer directly." The note floated re-deriving the quoted title via `re_item_`/`re_clause_` and difflib-scoring it — but on inspection, `repeal_clause` rows that name a specific article/qism of the resolved act via `target_locator` (not a whole-act void) ARE a direct structural analogue of `article_amendment`'s target-article-number check: does the cited article number actually appear in the resolved act's own text? Scoped to that instead, as a more direct port of existing, already-proven methodology.
+
+**Scoped the population first**: of `repeal_clause`'s 791 `date+title`/`date+substring` rows, 498 carry a non-null `target_locator` (482 + 16); classified by locator suffix: 409 `modda` (article), 81 `boʻlim` (Roman-numeral part/section), 8 `band` (clause/item). `boʻlim` was already tested against `text_by_doc` on 2026-12-13 and found invalid (0/15 "found", method proven wrong, not the tier) — not re-litigated. `modda` had never been tried against `documents/full_text` specifically (the 12-13 attempt predates the 12-18 discovery of that parquet). Confirmed all 409 `modda`-locator rows' resolved acts have a `documents/full_text` row (0 missing) before building anything.
+
+**First pass, corpus-wide**: for each of the 409 rows, parsed every number out of `target_locator` (handling "va"/"," list locators like "16, 19 va 22-moddalari") and checked `\b{n}\s*-\s*modda` against the resolved act's `full_text`. **269/409 (65.8%) "found", 140/409 (34.2%) "missing."** Before treating "missing" as a gap the way the `article_amendment` audits did, hand-traced concrete cases on both sides — and found the signal is invalid in **both** directions, for reasons specific to what repeal (vs. amendment) does to a document's own text:
+
+1. **"Missing" is often the CORRECT outcome of a successful repeal, not evidence of one.** Doc -2456411 (an omnibus "ayrim qonun hujjatlariga oʻzgartish" act, `article_count=25`) has four `repeal_clause` rows voiding its own articles 19/21/22/25 (a single big enumerated repeal list in a later act, one item per modda) — all four numbers are entirely absent from -2456411's current `full_text`, with **zero residual trace**: the text runs directly from "18-modda. Oʻzbekiston Respublikasining 1998-yil..." to "20-modda. Oʻzbekiston Respublikasining 1998-yil...", no gap marker, no "(amalda emas)" note, nothing. Unlike `article_amendment` (a modification, which leaves the article present in revised form — why presence-checking worked for it), a `repeal_clause` void physically REMOVES the heading from LexUZ's own scrape. Checking for post-repeal presence is backwards for this table, not a weak signal.
+2. **Some "missing" rows are the already-documented raw-scrape-truncation class, found a third time.** Doc -1421428 is recorded `article_count=1` (480-byte `full_text`) yet its own closing clause literally reads "...14-modda. Ushbu Qonun 2009-yil 1-iyuldan eʼtiboran kuchga kiradi" ("this Law enters into force...") — proving real articles 2–13 exist (an entry-into-force clause is always the LAST article) and were simply never scraped. This is the same class as -7367697 (2026-09-30) and -1107894 (2026-12-10), now found on `repeal_clause`'s dominant tier rather than `article_amendment`'s weak ones: of the 46 "missing" numbers that fall outside the resolved act's own observed heading range entirely (a weak but real self-consistency bound — computed separately, see below), 16 distinct `dst_doc_id`s carry `article_count=1` despite demonstrably having more real articles.
+3. **Some "missing" rows are neither of the above — a heading-FORMAT difference.** Doc -6446817 ("Davlat qarzi toʻgʻrisida", `article_count=61`, 74,574-char `full_text`) numbers its own provisions as bare "56. Oʻzbekiston Respublikasining..." — no word "modda" anywhere in its own structural headings at all. No "`-modda`"-anchored search, however the punctuation context is tuned, can ever find this; absence here is a pure artifact of this project's own search pattern, not the corpus.
+4. **"Found" is not reliable corroboration either — a symmetric false-positive.** Tried narrowing to a stricter sentence-boundary-anchored heading regex and ran it corpus-wide (all 24,267 `documents/` rows, `max "<N>-modda." heading found` vs. recorded `article_count`) to quantify how often raw numbers mismatch — 672 of 787 docs with any detected heading showed `max > article_count`. The single largest "mismatch" (doc -2640977, `article_count=1`, max-found **1945**) is not a scrape-completeness finding at all: its `full_text` reads "...turadi. Oʻ.R.JK. 1945-moddasiga koʻra..." — an inline cross-reference to the **Criminal Code's own** article 1945, sitting right after a sentence-ending period the same way a genuine heading would. **This corpus-wide probe was built, run, and discarded** — the technique cannot distinguish a document's own heading from an embedded cross-code/Vedomosti citation using punctuation context alone, so none of its 672 numbers are trustworthy enough to report, let alone guard. (A materially better heading classifier — requiring the text immediately after the number to look like a real title, a capitalized phrase ending before the next full stop, rather than a continuing lowercase sentence — is a concrete, unscoped angle for whoever revisits this, but wasn't built today.)
+
+**Decision: no new `verify_transfer.py` check shipped.** A guard built on a signal demonstrated wrong in both directions would be confident-looking noise, not a safety net — the same conclusion the 2026-12-13 `boʻlim` finding already reached for a different reason (missing structural headings in `text_by_doc`), now independently reached for `modda` against `full_text` too, via a more thoroughly root-caused, three-way-confounded route. Documented as a comment in `verify_transfer.py`, extending the existing 2026-12-13 comment block's precedent (that finding also shipped no check, only a comment) — this is the permanent record so a future session doesn't re-spend a day rediscovering the same confound rather than a half-remembered "didn't work."
+
+**Full verification**: no functional code changed — `verify_transfer.py` gained a comment block only, zero new/changed checks. `python verify_transfer.py`: **VERIFICATION PASSED, 65 checks** (unchanged count, as expected). `test_transfer_e2e.py`: **14/14**. All eleven standalone Cleanup checks re-run: `check_code_clones.py`/`check_regex_clones.py`/`check_fstring_interp.py` (67 calls)/`check_sql_bindings.py` (134 queries)/`check_param_arity.py` (222 calls)/`check_constant_literals.py`/`check_dead_columns.py`/`check_dead_views.py`/`check_degenerate_raw_columns.py`/`check_enum_completeness.py`/`check_okoz_sphere_coverage.py` — all clean, no new finding, no regression from the 2026-12-23 baseline. `py_compile` clean on `verify_transfer.py`, `app_hierarchy.py`, `app_llc.py`, `build_links.py`. No `build_links.py`/`build_corpus_db.py`/`build_okoz.py`/`build_llc.py` change and no `corpus.duckdb` rebuild — nothing about the data or the pipeline changed today, only this file and `verify_transfer.py`'s own documentation.
+
+**Next Cleanup rotation**: `repeal_clause`'s dominant tiers now have a fully-reasoned answer to "what would independent corroboration even mean here" — the answer is "not this, and not cheaply," closing the 2026-12-21 queued lead for real (not deferred, not left unscoped). The `band` locator suffix (8 rows, clause/item-level) was never separately tried — low-value given the `modda` result, not pursued. A fresh, concretely-scoped angle for whoever picks this up: the heading-vs-cross-reference classifier sketched in finding (4) above (require a title-shaped continuation after the number, not just preceding punctuation) — if it can be built cheaply and verified tight, it would unlock BOTH the corpus-wide `article_count`-accuracy check attempted and discarded today AND a real `modda`-presence corroboration for `repeal_clause`'s "already-repealed" reading (distinguishing genuine scrape truncation from a correctly-applied repeal would need a different, independent signal than presence alone, e.g. checking whether the SAME number appears as a heading in an EARLIER version of the act, which this corpus doesn't carry — likely a dead end, but not yet confirmed one). `DAILY_REVIEW.md` remains ~1MB+/13,300+ lines, still a legitimate low-priority Cleanup item whenever nothing higher-value is queued.
 
 ### 2026-12-23 — Data currency rotation: the chapter/section-level analogue of the editorial-vs-normative question — `v_realization_struct` never exposed `evidence_kind` at all (view bug, not a data gap); 88.1% of struct-level citing acts are editorial-only, the superseded-skew holds a third time (100.0% vs. 85.0%, p≈0.018) but with a muted p-value from a ceiling effect, not a muted finding; fixed both the view and `app_hierarchy.py`'s display (65th check)
 
