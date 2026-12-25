@@ -89,123 +89,96 @@ thread closes, fold its outcome into Backlog (if a residual remains) or
 just let the Log entry be the permanent record — don't also keep growing a
 paragraph here.
 
-- **Extractor rotation — current state: picked up the 2026-12-20 entry's own
-  fresh-angle pointer — catalog EVERY way a document self-defines an alias
-  FOR THE CIVIL CODE SPECIFICALLY (not just "... FK deb" or "... — FK)"),
-  and check whether any citing act defines a DIFFERENT short alias entirely
-  that `RE_ANCHOR_FK`/`RE_ANCHOR_CC` wouldn't recognize as an anchor at all.
-  **Built a dedicated cataloger**: scan every row mentioning "Fuqarolik
-  kodeks", look at the ~140 chars right after each mention for a naming
-  clause (either the "deb yuritiladi/ataladi" idiom or the dash "keyingi
-  matnlarda/oʻrinlarda — X" idiom), and extract whatever token X each one
-  actually defines — not assuming it's "FK" the way `alias_docs`' own
-  regex does. **First pass undercounted**: a `.match()` anchored at
-  offset 0 missed both of 2026-12-20's own already-fixed docs, because a
-  short non-paren suffix ("ining", "i") sits between the CC mention and
-  the opening paren; switched to `.search()` with a small offset bound and
-  re-verified it now finds those two correctly (sanity check on the
-  cataloger itself, not yet a corpus finding). **Corpus-wide result**: only
-  2 distinct alias tokens are EVER defined for "Fuqarolik kodeks" — "FK"
-  (30 occurrences, all already covered by `alias_docs`) and "KODEKSI" (8
-  occurrences — the already-handled deb-based self-repeat, 2026-11-18). No
-  "KFK", no Cyrillic variant, no bare "Kodeks"-as-alias anywhere. A looser
-  pass (no "deb"/"keyingi" lead-in requirement) surfaced several more
-  "tokens" ("MODDALARI", "MULKNI", etc.) but all 11 occurrences were
-  confirmed false positives on hand inspection — ordinary article-range or
-  chapter-name parentheticals ("(962—975-moddalari)", "(“Mol-mulkni
-  ishonchli boshqarish”)"), not alias definitions at all.
-  **But one of the false-positive candidates led to a real, independent
-  second bug in the same family**: doc -6072951 / row 8856 (a
-  Constitutional Court ruling) uses the DASH idiom to re-define "Fuqarolik
-  kodeksi" as its OWN alias — "Fuqarolik kodeksining (keyingi oʻrinlarda —
-  Fuqarolik kodeksi) 197 va 206-moddalarining..." — the exact spurious-
-  anchor shape `RE_NAMING_PAREN` already fixes for the "deb
-  yuritiladi/ataladi" syntax (2026-11-18), just via dash syntax that
-  regex doesn't cover. Confirmed single-occurrence scope with a direct,
-  proximity-free `regexp_matches` scan for any dash immediately before a
-  "Fuqarolik kodeks...)" close: exactly this one row, corpus-wide, across
-  all three source fields. **Considered and rejected blanking the generic
-  dash idiom itself** — "(keyingi oʻrinlarda — X)" turned out to be an
-  extremely common, ordinary Uzbek drafting convention used corpus-wide
-  for ministries, agencies and ordinary terms (thousands of occurrences,
-  confirmed by a quick unscoped regex pass), not a Civil-Code-specific
-  pattern — blanking it unconditionally would have been a far bigger,
-  unmeasured behavior change than this one finding justifies. **Fixed
-  narrowly instead**: a new `RE_NAMING_PAREN_CC_DASH` regex, scoped to the
-  dash idiom defining "Fuqarolik kodeks..." specifically, blanked by
-  `_blank_naming_parens` alongside the existing deb-based pattern.
-  **Measured via the same extract()-output blank-and-diff method this
-  project always uses**: across all 10,348 FK/kodeks-mentioning candidate
-  rows, the fix changes exactly ONE (row, field) pair — removing one
-  spurious `('act', article=None)` edge from the real anchor's own window
-  (previously truncated at the spurious inline anchor), zero regressions
-  anywhere else; articles 197/206 were already being recovered today via
-  the spurious anchor, so this is a pure precision fix, zero recall
-  change. Re-ran `build_links.py`: `link_edge` 10264 → **10263 (-1)**,
-  matching exactly. **`score_gold.py` caught the fix as DRIFT** on gold_id
-  402 (the spurious anchor itself — vanished entirely, not just narrowed:
-  `scan_anchors()` no longer returns it at that position at all) and
-  gold_id 576 (the real anchor — window text changed, now runs through to
-  the real citation instead of stopping at the former spurious anchor).
-  Unlike 2026-12-20's drift (where both anchors survived, just
-  reattributed), gold_id 402's own anchor position no longer exists under
-  any text — hand-verified via `scan_anchors()` that only one anchor
-  remains at this row's old 1180 position, and that its own extract()
-  output now matches 402's old `expected` (articles 197, 206) exactly. No
-  precedent in this file for deleting a gold record outright, but keeping
-  one that can never be re-matched (it would drift forever, every future
-  run) serves no purpose — **removed gold_id 402**, **updated gold_id 576
-  in place** (window + expected, from a bare `act` to articles 197/206,
-  `list`) with a note cross-referencing 402. `score_gold.py` after
-  reconciliation: **933/933 scored, 0 drift**, precision 3716/3724
-  (99.8%), recall 3716/3745 (99.2%) — same percentages, one fewer record.
-  **Shipped a permanent `verify_transfer.py` guard (64th check)** asserting
-  the exact hand-verified single doc the new dash-idiom-self-repeat
-  alternative alone catches (`{-6072951}`), same precedent as every other
-  finding on this list. `verify_transfer.py`: **VERIFICATION PASSED, 64
-  checks**; `citation_extractor.py` self-tests **84/84** (new
-  `cc_dash_naming_cases`); `test_transfer_e2e.py` 14/14;
-  `check_fstring_interp.py` **66→67 calls**, 0 new risk (the new guard's
-  own query interpolates only the same hardcoded `{raw}` constant every
-  other query here already uses); `check_sql_bindings.py`/
-  `check_param_arity.py`/`check_regex_clones.py`/`check_code_clones.py`
-  and the remaining five static-analysis checks all re-run clean, no new
-  finding beyond already-documented ones (the new regex is NOT flagged as
-  a near-duplicate of `RE_NAMING_PAREN`/`RE_ANCHOR_CC` — different enough
-  in shape); `pyflakes` clean on all 4 touched files; `bandit`
-  project-wide: **69 medium/4 low (73 total, +1)** — the one new finding
-  is the new guard's own f-string query, same already-accepted
-  hardcoded-literal-interpolation class as the other 67, not a new risk.
-  Both apps compile-checked; no schema change at all (only `link_edge`'s
-  row count moved by one, confirmed via direct query that `v_realization`
-  and every other table/view still resolve). No full `corpus.duckdb`
-  rebuild — only `build_links.py` re-run, per this file's own "don't
-  rebuild wholesale" rule. Fresh container this session (git-lfs pointer
-  stubs + no pip packages installed) — cold start followed the documented
-  `git lfs pull` + `pip install -r requirements.txt` procedure with no
-  surprises. Last touched 2026-12-22.** See Log, 2026-12-22, for the full
-  trace.
+- **Extractor rotation — current state: picked up the 2026-12-22 entry's own
+  queued lead — checked whether `RE_ANCHOR_SELF` ("ushbu/shu/mazkur Kodeks",
+  the Civil Code's self-reference anchor, live only in the Code's own two
+  documents) has the same naming-paren spurious-anchor exposure `RE_ANCHOR_CC`
+  has now had fixed twice (2026-11-18 deb-syntax, 2026-12-22 dash-syntax).
+  **Re-ran the prior entry's own "35 candidate rows" scoping query more
+  precisely first** (self-reference match within 80 chars of a closing
+  paren, all 1197 rows of the Code's own two documents, all three source
+  fields): 40 candidates, not 35 — the prior count was a rough pass, not a
+  final measurement. **Hand-read all 40**: every one is the self-reference
+  anchor sitting INSIDE an ordinary parenthetical cross-reference it is
+  itself the anchor for (e.g. "(ushbu Kodeksning 83-moddasi)") — the normal,
+  correctly-handled shape this extractor is built around, not a naming/alias
+  clause at all. The "near a closing paren" proxy was testing for the wrong
+  thing entirely.
+  **Checked the real shape directly, two independent ways**: (1) of the
+  exactly 4 "deb yuritiladi" naming-paren matches that exist anywhere in the
+  Code's own text at all (`RE_NAMING_PAREN`/`RE_NAMING_PAREN_CC_DASH`), 0
+  contain a self-reference word inside them; (2) a second, syntax-
+  independent sweep — any "deb yuritiladi/ataladi" or "keyingi matnda/
+  matnlarda/oʻrinlarda" idiom fragment within 60 chars of a self-reference
+  match at all, not required to match either regex exactly — also found 0
+  occurrences corpus-wide. Both agree at 0, independently. **Why, not just
+  that it measures zero today**: "ushbu/shu/mazkur Kodeks" is itself already
+  a short demonstrative ("this Code") — a document never defines a
+  "hereinafter" alias FOR a demonstrative pronoun phrase the way it does for
+  a full proper name like "Fuqarolik kodeksi" — a structural reason, not a
+  today's-corpus coincidence.
+  **Extended the same question to the third anchor kind**: `RE_ANCHOR_FK`
+  ("FK" as a standalone token) within the 28 documents that themselves
+  define "FK" as an alias — also 0 (69 `RE_ANCHOR_FK` matches sit inside
+  SOME parenthetical across those 28 docs, all ordinary bracketed
+  citations, none inside a naming-paren span), for a second, syntactic
+  reason beyond the structural one: `RE_ANCHOR_FK` requires a digit or
+  "boshqa" immediately after "FK", which neither alias idiom's own
+  continuation satisfies, so it cannot structurally match inside its own
+  defining clause at all.
+  **Shipped both as permanent `verify_transfer.py` guards (66th, 67th
+  checks)** rather than leaving two negative results as one-time
+  diagnostics, same precedent as every other measured-zero finding on this
+  list. First draft interpolated a doc-id tuple directly into an f-string —
+  caught by `check_fstring_interp.py` and against this project's own
+  parameterized-query rule before it ran as a check; rewritten as
+  `doc_id = ANY(?)` with the list bound as a parameter. No extraction
+  change — `citation_extractor.py` untouched (both guards call its already-
+  existing public regexes directly), so no `build_links.py` re-run and no
+  `corpus.duckdb` change; `link_edge` stays at 10263. `verify_transfer.py`:
+  **VERIFICATION PASSED, 67 checks** (two new); `citation_extractor.py`
+  self-tests 84/84 (unchanged); `test_transfer_e2e.py` 14/14;
+  `check_fstring_interp.py` 67→69 calls, 0 new risk after the `ANY(?)`
+  rewrite; `check_param_arity.py`/`check_sql_bindings.py`/
+  `check_regex_clones.py`/`check_code_clones.py` all re-run clean, no new
+  finding; `pyflakes` clean; `bandit` project-wide: 71 medium/4 low (75
+  total, +2) — exactly the two new guards' own already-accepted hardcoded-
+  literal-interpolation class, not a new risk. Fresh container this session
+  (git-lfs pointer stubs + no pip packages installed) — cold start followed
+  the documented `git lfs pull` + `pip install -r requirements.txt`
+  procedure with no surprises. Last touched 2026-12-25.** See Log,
+  2026-12-25, for the full trace.
 
-  **Next Extractor rotation**: the "catalog every CC alias" angle from
-  2026-12-20 is now fully closed — exactly 2 tokens are ever defined for
-  "Fuqarolik kodeks" corpus-wide (FK, already handled; the self-repeat,
-  now also handled), no third form exists. A concrete fresh lead found
-  while closing this one out, NOT yet triaged: the same spurious-anchor-
-  inside-a-naming-paren bug class has now been found and fixed TWICE for
-  `RE_ANCHOR_CC` (deb-syntax 2026-11-18, dash-syntax today) — worth
-  checking whether `RE_ANCHOR_SELF` ("ushbu/shu/mazkur Kodeks", the Civil
-  Code's OWN self-reference anchor, only meaningful in the Code's 2 own
-  documents) has the same exposure. A quick scoping query found **35
-  candidate rows** in the Code's own text (doc -111189/-876660) where
-  "ushbu/shu/mazkur Kodeks" sits near a closing paren at all — NOT yet
-  checked against the real naming-paren patterns or run through
-  `extract()`'s own blank-and-diff; could be all false positives (ordinary
-  prose), could hide a real third instance of this bug class. Start there.
+  **Next Extractor rotation**: no residual from this thread — all three
+  anchor kinds (`RE_ANCHOR_CC`, `RE_ANCHOR_SELF`, `RE_ANCHOR_FK`) have now
+  been checked for naming-paren spurious-anchor exposure; `RE_ANCHOR_CC` had
+  two real instances (fixed), the other two measure zero, both now guarded.
   2 known_gap items remain open at their own documented single-occurrence
   scope: `gold_id` 370 ("moddsi" typo), `gold_id` 863 (the `hamda`-second-
   qism gap) — neither crosses the project's own fix-vs-defer threshold yet.
-  The uniform gold sampler can be redrawn with a fresh `--seed` again (933
-  records); the novel sampler is still genuinely empty (0/0).
+  The uniform gold sampler can be redrawn with a fresh `--seed` again (934
+  records); the novel sampler is still genuinely empty (0/0) and won't move
+  without a real corpus update. A fresh angle not yet tried: every alias/
+  anchor audit on this list so far has been scoped to the Civil Code's own
+  three anchor kinds; `citation_extractor.py` has a fourth, structurally
+  different stop/anchor interaction entirely untouched by this audit family
+  — `RE_QONUN_SELF` (the "ushbu/mazkur/shu qonun" self-reference gate used
+  by `RE_STOP_QONUN_BARE`'s own exception) shares the "ushbu|mazkur|shu"
+  alternation with `RE_ANCHOR_SELF` (already flagged as a same-file
+  `check_regex_clones.py` 0.613 near-duplicate pair, 2026-09-15, judged
+  harmless coincidence at the time) but has never itself been audited for
+  this bug family, since it is a STOP gate, not an anchor — worth checking
+  whether a law that both IS "ushbu qonun" to itself and ALSO defines a
+  "deb yuritiladi" alias for its own name could create an analogous gap in
+  the opposite direction (a stop that should fire but doesn't, rather than
+  a spurious anchor that shouldn't exist).
+
+  Prior state (2026-12-22, now superseded by the bullet above — kept as a
+  one-line pointer, full detail in that date's Log entry): catalogued every
+  way a document self-defines an alias for the Civil Code specifically,
+  confirming only 2 tokens (FK, the self-repeat) are ever defined; found and
+  fixed a second, independent naming-paren bug via the dash idiom (doc
+  -6072951), shipped as the 65th check. `link_edge` 10264→10263 (-1).
 
   Prior state (2026-12-20, now superseded by the bullet above — kept as a
   one-line pointer, full detail in that date's Log entry): fixed
@@ -2923,6 +2896,24 @@ paragraph here.
 ---
 
 ## Log
+
+### 2026-12-25 — Extractor rotation: picked up the 2026-12-22 entry's own queued lead — checked whether `RE_ANCHOR_SELF` has the same naming-paren spurious-anchor exposure `RE_ANCHOR_CC` has now had fixed twice — found a clean, double-confirmed negative, and extended the same question to the third anchor kind, `RE_ANCHOR_FK`, also negative; shipped both as permanent guards (66th, 67th checks)
+
+**Session start**: `git fetch origin main && git log origin/main..HEAD` — empty (HEAD matched `origin/main` at `5c0dd78`, the 2026-12-24 Cleanup entry below) — no unpushed-commit recovery needed. `git checkout main && git merge --ff-only origin/main`, clean fast-forward. Fresh container cold start: both parquets were git-lfs pointer stubs, no pip packages installed; `git lfs pull` then `pip install -r requirements.txt` installed cleanly, no surprises. Baseline `python measure_extractor_recall.py`: 0 real misses (article/chapter/qism), unchanged.
+
+**The queued lead**: the 2026-12-22 entry's own "Next Extractor rotation" pointer asked whether `RE_ANCHOR_SELF` ("ushbu/shu/mazkur Kodeks", the Civil Code's self-reference anchor, live only inside the Code's own two documents) has the same naming-paren spurious-anchor exposure just fixed twice for `RE_ANCHOR_CC` ("Fuqarolik kodeksi") — a "(... deb yuritiladi/ataladi)" or dash-idiom "(keyingi ... — X)" clause that re-states the anchor's own name inside its own defining parenthetical, creating a spurious second anchor right after the real one (fixed 2026-11-18 for the deb idiom, 2026-12-22 for the dash idiom). That entry's own quick scoping query ("self-reference word within some proximity of a closing paren") had surfaced 35 candidates but explicitly left them untriaged.
+
+**Re-ran the scoping query first, more precisely** (self-reference match within 80 chars of a closing paren, across all 1197 rows of the Code's own two documents, all three source fields): 40 candidates, not 35 (the prior count was a rough pass, not a final measurement). **Hand-read every one**: all 40 are the self-reference anchor sitting INSIDE an ordinary parenthetical cross-reference it is itself the anchor for — e.g. "(ushbu Kodeksning 83-moddasi)" — the exact normal, correctly-handled shape this extractor is built around, not a naming/alias clause at all. The "near a closing paren" proxy was never actually testing for the real bug shape; it was testing for the wrong thing entirely.
+
+**Checked the real shape directly, two independent ways.** (1) Of the exactly 4 "deb yuritiladi" naming-paren matches that exist anywhere in the Code's own text at all (`RE_NAMING_PAREN`/`RE_NAMING_PAREN_CC_DASH`, the same two patterns `_blank_naming_parens()` already scans for — "davlat kontrakti", "tashish", "oʻyinlar", "EHM"), 0 contain a self-reference word inside them. (2) A second, syntax-independent sweep — any "deb yuritiladi/ataladi" or "keyingi matnda/matnlarda/oʻrinlarda" idiom fragment within 60 chars of a self-reference match, not required to land inside a parenthesis or match either regex exactly — also found 0 occurrences corpus-wide. Both methods agree at 0, independently.
+
+**Why, not just that**: "ushbu/shu/mazkur Kodeks" is itself already a short demonstrative self-reference ("this Code") — a document never defines a "hereinafter" alias FOR a demonstrative pronoun phrase the way it does for a full proper name like "Fuqarolik kodeksi" (you don't write "this Code (hereinafter — this Code)"). This isn't a today's-corpus coincidence, it's structural — but shipped the guard anyway, same precedent as every other measured-zero finding on this list (a future corpus revision could still introduce the shape, however unlikely).
+
+**Extended the same question to the third anchor kind while here**: does `RE_ANCHOR_FK` ("FK" as a standalone token) have the same exposure within the 28 documents that themselves define "FK" as an alias? Checked directly: of 69 `RE_ANCHOR_FK` matches sitting inside any parenthetical at all across those 28 documents, every one is an ordinary bracketed citation the anchor itself introduces (e.g. "(FKning 294-moddasi)") — 0 land inside a `RE_NAMING_PAREN`/`RE_NAMING_PAREN_CC_DASH` span. This one has a second, syntactic reason beyond the structural argument above: `RE_ANCHOR_FK` requires a digit or "boshqa" immediately after "FK" (so its clause scan has somewhere to go), and neither alias idiom's own continuation ("deb yuritiladi", a bare closing paren) satisfies that lookahead — so `RE_ANCHOR_FK` cannot structurally match inside its own defining clause's text at all. Guarded anyway, same reasoning as above.
+
+**Shipped two new permanent `verify_transfer.py` guards (66th, 67th checks)** rather than leaving two negative results as one-time diagnostics, same precedent as every other measured-zero finding on this list (e.g. the 53rd/55th/62nd checks). First draft of the new queries interpolated a Python tuple of doc-ids directly into an f-string (`WHERE doc_id IN {alias_cc_docs_}`) — caught by `check_fstring_interp.py` (flagged as not resolving to a hardcoded constant) and against this project's own parameterized-query rule before it was ever run as a check; rewritten as `WHERE doc_id = ANY(?)` with the doc-id list bound as a parameter, matching the `article_amendment` guard's own precedent for the same shape. No extraction change — `citation_extractor.py` untouched (both guards call its already-existing public regexes directly), so no `build_links.py` re-run and no `corpus.duckdb` change at all; `link_edge` stays at 10263.
+
+**Verified**: `verify_transfer.py`: **VERIFICATION PASSED, 67 checks** (two new); `citation_extractor.py` self-tests **84/84** (unchanged); `test_transfer_e2e.py` 14/14; `check_fstring_interp.py` **67→69 calls** (one per new guard), 0 new risk after the `ANY(?)` rewrite (both new queries now parameterized, flagged clean); `check_param_arity.py`/`check_sql_bindings.py`/`check_regex_clones.py`/`check_code_clones.py` all re-run clean, no new finding (no new regex, both guards call `cx_.RE_NAMING_PAREN`/`RE_NAMING_PAREN_CC_DASH`/`RE_ANCHOR_SELF`/`RE_ANCHOR_FK` directly); `pyflakes` clean; `bandit` project-wide: **71 medium/4 low (75 total, +2)** — exactly the two new guards' own f-string `{raw}`-interpolated queries, same already-accepted hardcoded-literal-interpolation class as the other 69, not a new risk. Both apps untouched (no schema change). No `corpus.duckdb` rebuild.
 
 ### 2026-12-24 — Cleanup rotation: scoped and ran the 2026-12-21 entry's own queued "independently corroborate a title-match" lead for `repeal_clause`'s dominant tiers — found the direct analogue of the `article_amendment` target-article audits is invalid for `repeal_clause`, for three distinct, hand-verified reasons; documented rather than guarded, no runtime check shipped
 

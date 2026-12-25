@@ -1141,6 +1141,109 @@ def main() -> int:
               f"now {sorted(cc_dash_self_repeat_docs_)}, was "
               f"{sorted(KNOWN_CC_DASH_SELF_REPEAT_DOCS)}")
 
+        # Extractor rotation, 2026-12-25: the 2026-12-22 entry's own fresh-
+        # angle pointer asked whether RE_ANCHOR_SELF ("ushbu/shu/mazkur
+        # Kodeks", the Civil Code's self-reference anchor, meaningful only
+        # in the Code's own two documents) has the same naming-paren
+        # spurious-anchor exposure just fixed twice above for RE_ANCHOR_CC
+        # ("Fuqarolik kodeksi"): a "(... deb yuritiladi/ataladi ...)" or
+        # dash-idiom "(keyingi ... -- X)" clause that re-states the anchor's
+        # own name inside its own defining parenthetical, creating a second,
+        # spurious anchor match right after the real one. A quick scoping
+        # query (self-reference word within 80 chars of a closing paren,
+        # anywhere in the Code's own 1197 rows) surfaced 40 candidates, but
+        # every one hand-read is the self-reference anchor sitting INSIDE an
+        # ordinary parenthetical cross-reference it is itself the anchor
+        # for -- e.g. "(ushbu Kodeksning 83-moddasi)" -- not a naming/alias
+        # clause at all; that proximity-to-a-paren proxy was never actually
+        # checking for the real bug shape.
+        #
+        # Checked the real shape directly instead, two ways. (1) Of the
+        # exactly 4 "deb yuritiladi"/dash-idiom naming-paren matches that
+        # exist anywhere in the Code's own text at all (RE_NAMING_PAREN /
+        # RE_NAMING_PAREN_CC_DASH, same two patterns `_blank_naming_parens()`
+        # already scans for), 0 contain a self-reference word inside them.
+        # (2) A second, syntax-independent sweep -- any "deb yuritiladi/
+        # ataladi" or "keyingi matnda/matnlarda/o'rinlarda" idiom fragment
+        # within 60 chars of a self-reference match at all, not required to
+        # land inside a parenthesis or match either regex exactly -- also
+        # found 0 occurrences corpus-wide. Both methods agree: the bug class
+        # cannot occur for RE_ANCHOR_SELF, for a structural reason, not
+        # merely a measured-today absence -- "ushbu/shu/mazkur Kodeks" is
+        # itself already a short demonstrative self-reference ("this Code");
+        # a document never defines a "hereinafter" alias FOR a demonstrative
+        # pronoun phrase the way it does for a full proper name like
+        # "Fuqarolik kodeksi". Not fixed (nothing to fix) -- guarded, so a
+        # future corpus update introducing the Code's own self-reference
+        # into a naming clause for the first time doesn't silently create an
+        # unnoticed spurious self_reference anchor.
+        cc_self_naming_hits_ = []
+        for row_id, doc_id, art_no, *texts in con.execute(f"""
+            SELECT file_row_number, doc_id, article_number,
+                   article_text, cross_references, amendment_note
+            FROM {raw}
+            WHERE doc_id = ANY(?)
+        """, [list(alias_cc_docs_)]).fetchall():
+            for field, text in zip(alias_fields_, texts):
+                if not text:
+                    continue
+                for pat in (cx_.RE_NAMING_PAREN, cx_.RE_NAMING_PAREN_CC_DASH):
+                    for m in pat.finditer(text):
+                        if cx_.RE_ANCHOR_SELF.search(m.group(0)):
+                            cc_self_naming_hits_.append((row_id, doc_id, field, m.group(0)))
+        check(len(cc_self_naming_hits_) == 0,
+              "no naming-paren self-naming clause inside the Code's own "
+              "text ever re-states its own self-reference ('ushbu/shu/"
+              "mazkur Kodeks') -- RE_ANCHOR_SELF has no exposure to the "
+              "same spurious-anchor bug class fixed for RE_ANCHOR_CC",
+              f"{len(cc_self_naming_hits_)} flagged: {cc_self_naming_hits_}"
+              if cc_self_naming_hits_ else "")
+
+        # Same question, third anchor kind: does `RE_ANCHOR_FK` ("FK" as a
+        # standalone token) have this exposure within the 28 documents that
+        # themselves define "FK" as an alias (`alias_fk_docs_` above)? If one
+        # of those documents' OWN alias-defining clause (either the "bundan
+        # buyon matnda FK deb yuritiladi" idiom or the dash "(keyingi ... --
+        # FK)" idiom) itself matched `RE_ANCHOR_FK`, a second, self-defining
+        # document could create the same spurious-anchor shape already fixed
+        # for RE_ANCHOR_CC. Checked directly: of all 69 `RE_ANCHOR_FK`
+        # matches sitting inside ANY parenthetical at all across these 28
+        # documents, every one is an ordinary bracketed citation the anchor
+        # is itself meant to introduce (e.g. "(FKning 294-moddasi)") -- not a
+        # naming/alias clause. 0 matches land inside a `RE_NAMING_PAREN`/
+        # `RE_NAMING_PAREN_CC_DASH` span. Unlike RE_ANCHOR_SELF above, this
+        # isn't only true by the structural "a demonstrative needs no alias"
+        # argument -- it also holds for a syntactic reason specific to this
+        # anchor: `RE_ANCHOR_FK` requires a digit or "boshqa" immediately
+        # after "FK" (so its own clause scan can find a citation right
+        # there), and neither alias idiom's continuation ("deb yuritiladi",
+        # a closing paren) satisfies that lookahead -- so `RE_ANCHOR_FK`
+        # structurally cannot match inside its own defining clause's text in
+        # the first place. Guarded anyway, the same as the self_reference
+        # check above, since a future corpus update could introduce a THIRD
+        # alias idiom this reasoning doesn't cover.
+        fk_self_naming_hits_ = []
+        for row_id, doc_id, art_no, *texts in con.execute(f"""
+            SELECT file_row_number, doc_id, article_number,
+                   article_text, cross_references, amendment_note
+            FROM {raw}
+            WHERE doc_id = ANY(?)
+        """, [list(alias_fk_docs_)]).fetchall():
+            for field, text in zip(alias_fields_, texts):
+                if not text:
+                    continue
+                for pat in (cx_.RE_NAMING_PAREN, cx_.RE_NAMING_PAREN_CC_DASH):
+                    for m in pat.finditer(text):
+                        if cx_.RE_ANCHOR_FK.search(m.group(0)):
+                            fk_self_naming_hits_.append((row_id, doc_id, field, m.group(0)))
+        check(len(fk_self_naming_hits_) == 0,
+              "no naming-paren self-naming clause inside an FK-alias-"
+              "defining document ever re-states 'FK' itself -- "
+              "RE_ANCHOR_FK has no exposure to the same spurious-anchor "
+              "bug class fixed for RE_ANCHOR_CC",
+              f"{len(fk_self_naming_hits_)} flagged: {fk_self_naming_hits_}"
+              if fk_self_naming_hits_ else "")
+
         alias_flags = []
         for row_id, doc_id, doc_type, *alias_texts in con.execute(f"""
             SELECT file_row_number, doc_id, doc_type, article_text, cross_references, amendment_note
