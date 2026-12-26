@@ -552,101 +552,72 @@ paragraph here.
   `RE_STOP` itself could generalize from, the way `RE_SHORT_OTHER_CODE`
   generalized from one found instance to four.
 
-- **Data currency rotation — current state: chased the 2026-12-19 entry's
-  own queued lead to its conclusion — the struct-node (chapter/section)
-  analogue of the editorial-vs-normative question already answered for
-  individual articles. `v_realization_struct` (citations that pin a whole
-  chapter/section rather than one article — surfaced on `app_hierarchy.py`
-  under "Citations to this article's chapter/section as a whole") joins
-  `link_edge` the same way `v_realization` does, so every one of its rows
-  has a real `evidence_kind` sitting in the underlying table — but **the
-  view itself never selected that column**, confirmed by reading
-  `build_links.py`'s view definition directly rather than trusting the
-  12-19 entry's own "carries its own `evidence_kind` per edge" phrasing at
-  face value (true of `link_edge`, not true of the view built from it).
-  **Measured corpus-wide, via `link_edge` directly** (grouped by
-  `(kind, label_en, src_doc_id)`, same per-act shape `build_llc.py` and the
-  12-19 fix both use): 373 struct-level edges from 135 distinct acts;
-  **119/135 (88.1%) are editorial-only** — a far higher base rate than
-  either the article-level General Part figure (39.9%) or the LLC slice's
-  (56.8%), consistent with chapter/section citations leaning even more on
-  LexUZ's own cross-reference apparatus than article-pinned ones do.
-  **The superseded-skew still holds, but is compressed by a ceiling
-  effect**: 28/28 (100.0%) of superseded acts are editorial-only vs. 91/107
-  (85.0%) of still-current ones — every superseded act hits the only
-  possible maximum, so a 200,000-draw permutation test (same method as
-  12-19/12-16) gives p ≈ 0.018, real but far less extreme than the
-  article-level p < 0.00001, because the pooled current-act rate is
-  already close to the ceiling the superseded group is being compared
-  against. **Answers the queued question directly: the editorial-lean-skews-
-  toward-superseded pattern generalizes a third time, to a third, coarser
-  evidence grain, but its statistical signature changes shape (muted
-  p-value, not a muted effect) once the base rate is this high — worth
-  remembering before reading a future p-value at this grain as "weaker
-  evidence" without checking the base rate first.**
-  **Decision**: ship the same fix a third time, same rotation this time
-  (not a rotation later, unlike 12-16→12-19) — `app_hierarchy.py`'s
-  struct-level section had the identical gap, just one step further behind:
-  it showed only "N act(s), N citation(s)" with no normative/editorial
-  split or badge at all. **Fixed in both layers**: added `e.evidence_kind`
-  to `v_realization_struct`'s own `SELECT` list in `build_links.py` (the
-  view previously omitted it entirely — a one-line addition, not a schema
-  change to any table); then rewrote the page's struct-level query as a
-  `per_act` CTE computing `n_normative`/`n_ed_only` per `(kind, label_en,
-  src_doc_id)` before aggregating to the `(kind, label_en)` grain the
-  caption displays at (the prior query only ever saw `count(DISTINCT
-  src_doc_id)`/`count(*)`, with no way to split by evidence kind at all).
-  Each caption now reads "{kind} *{label}*: N act(s), N citation(s), N
-  normative" plus a "· N editorial-only 📎" suffix when nonzero, and a new
-  `st.info()` explainer fires below it naming how many of the acts above it
-  are editorial-only — same 📎 visual vocabulary as `app_llc.py` (12-16) and
-  this page's own realization pyramid (12-19), deliberately, though phrased
-  per-group rather than per-act since this section was never expander-based
-  to begin with. Grepped `app_llc.py` for `v_realization_struct` first (the
-  hard constraint's own required step) — zero references, no cross-app risk.
-  **Verified**: ran the new query shape directly against `corpus.duckdb`
-  first (struct node C10, articles 129–144: 11 acts, 1 normative, 10
-  editorial-only) before touching the app; then live-tested the real
-  Streamlit app with Playwright, navigating to Article 129 — the page
-  rendered "chapter *Representation and Power of Attorney*: 11 act(s), 11
-  citation(s), 1 normative · 10 editorial-only 📎" exactly matching the
-  direct-query figures, with the `st.info()` explainer firing underneath
-  (screenshot-verified). Shipped a new permanent `verify_transfer.py` AC7
-  guard (**65th check**) bounding the live per-act aggregate (0 ≤
-  `n_normative` ≤ `n`, same bound-check precedent as the 58th/61st checks)
-  and logging the 100.0%-vs-85.0% figures as `[INFO]`, not a frozen count,
-  same precedent as the other two editorial-only measurements. `link_edge`
-  unchanged at 10263 (confirmed directly — this is a view-column and
-  app-query change, not an extraction change, so re-running `build_links.py`
-  was expected to be a no-op on the edge count and was). `check_fstring_interp.py`
-  (67 calls, 0 new — both new queries are plain parameterized `con.execute()`),
-  `pyflakes` clean on all three touched files, `bandit` project-wide: 69
-  medium/4 low (73 total) — byte-identical to the 12-22 baseline, zero new.
-  `verify_transfer.py`: **VERIFICATION PASSED, 65 checks** (one new);
-  `citation_extractor.py` self-tests 84/84 (untouched); `test_transfer_e2e.py`
-  14/14. No `build_corpus_db.py`/`build_okoz.py`/`build_llc.py` change, no
-  `corpus.duckdb` rebuild (only `build_links.py`'s view re-created, per this
-  file's own "don't rebuild wholesale" rule). Last touched 2026-12-23.**
-  See Log, 2026-12-23, for the full trace.
+- **Data currency rotation — current state: closed the 2026-12-23 entry's own
+  queued `v_qism_void_citation` lead — the fourth and last evidence-kind
+  grain on this list to get the two-part bound-check/disclosure treatment
+  (LLC 2026-12-16, General Part 2026-12-19, struct-node 2026-12-23, this one
+  2026-12-26). Measured the live population exhaustively (only 3 edges
+  corpus-wide, small enough to hand-check every row rather than sample): 2
+  normative (article 1143's and 1066's voided 2nd qism, each cited by a
+  separate amending act's own text), 1 editorial-only (article 6261's voided
+  2nd qism, cited only by the Code's own "LexUZ sharhi" cross-reference
+  list). Too small for a permutation test (as the 2026-12-23 entry itself
+  anticipated), so shipped only a `verify_transfer.py` bound check (0 ≤
+  n_normative ≤ n_total) plus a raw `[INFO]` count (68th check), and fixed
+  `app_hierarchy.py`'s matching gap — its qism-citation block (added
+  2026-11-05, predating all three prior 📎 fixes) hardcoded `WHERE
+  evidence_kind = 'normative'` with no disclosure of what that excluded;
+  rewrote it to show the normative warning unchanged and add a 📎-badged
+  caption for any editorial-only hits.
+  **Checking whether the fix would ever actually render surfaced the real
+  finding**: all 3 live rows have `dst_doc_id = -180552`, the Civil Code's
+  Special Part — and `app_hierarchy.py`'s per-article page is built entirely
+  on `DOC_GENERAL = -111189` (General Part), whose `norm_unit` table (the
+  per-article page's own foundation) has never had Special Part rows at all
+  (already documented 2026-12-15, for an unrelated reason). **This whole
+  qism-citation UI block has rendered zero live content since it was built,
+  2026-11-05** — not a bug introduced today, a structural fact about where
+  this signal's data lives vs. what the page can show, never previously
+  connected. The fix ships anyway as a correct, forward-compatible no-op (a
+  future General-Part qism void would render it for real), and both files
+  now say so inline rather than leaving the next reader to re-derive it.
+  Live-tested with Playwright (General Part article 173, one of the few
+  `has_removed_or_voided_part=True` articles that's a real navigable
+  `norm_unit` row rather than one of the already-documented `md_only`
+  missing articles) — renders cleanly, no exception, both new/old branches
+  correctly fire zero times. `verify_transfer.py`: **VERIFICATION PASSED, 68
+  checks** (one new); `test_transfer_e2e.py` 14/14; `citation_extractor.py`
+  self-tests 84/84 (untouched); all eight other standalone checks
+  byte-identical to the 2026-12-25 baseline; `bandit` 71 medium/4 low (75
+  total), unchanged. No `build_links.py` change, no `corpus.duckdb` rebuild
+  — `link_edge` stays at 10263. Last touched 2026-12-26.** See Log,
+  2026-12-26, for the full trace.
 
-  **Next Data currency rotation**: no residual from this thread — all
-  three evidence grains this corpus carries (article-level `v_realization`,
-  the LLC slice's `llc_implementing_act`, and now struct-level
-  `v_realization_struct`) have been measured for the editorial-vs-normative
-  skew and surfaced in their respective UI. Cross-signal technique tally,
-  updated: fresh value pairing now 13 findings across ~16 pairings;
-  auditing an existing signal's own extraction/join logic still 4;
-  dict/join-key safety still 3; hand-ported-grammar drift still 2. A fresh
-  angle for a future rotation, not yet tried: `v_qism_void_citation` (the
-  qism-specific removed/voided locator citations `build_links.py`'s own
-  console output already prints an evidence-kind split for — "3 link_edge
-  citation(s) target that exact qism (2 of them normative...)") has never
-  had its own skew-toward-superseded question asked, nor a permanent guard
-  — it's a tiny population (3 edges corpus-wide per the 2026-10-28 finding)
-  so a permutation test would be underpowered, but the raw 2/3-normative
-  split itself has sat as a console-only `[INFO]`-style print, never a
-  `verify_transfer.py` check or an `app_hierarchy.py` surface point, unlike
-  every other evidence-kind finding on this list.
+  **Next Data currency rotation**: no residual from this thread — all four
+  evidence-kind grains this corpus carries (`v_realization`,
+  `llc_implementing_act`, `v_realization_struct`, `v_qism_void_citation`)
+  now have a bound check and, where the population supports it, a skew
+  measurement and a UI disclosure. Cross-signal technique tally, updated:
+  fresh value pairing now 14 findings across ~17 pairings (counting today's
+  bound-check-without-skew as a pairing of its own kind); auditing an
+  existing signal's own extraction/join logic still 4; dict/join-key safety
+  still 3; hand-ported-grammar drift still 2. A fresh angle for a future
+  rotation, not yet tried: today's own Special-Part-coverage finding is
+  itself worth a second look from the other direction — has anyone measured
+  how many OTHER already-shipped `app_hierarchy.py` features silently assume
+  `DOC_GENERAL` scope the way this one did, the same "swept every consumer
+  of a signal, found one unreachable by construction" shape as the
+  2026-12-08 `app_hierarchy.py:445` dict-indexing find, just for doc-id
+  scope instead of a dict key.
+
+  Prior state (2026-12-23, now superseded by the bullet above — kept as a
+  one-line pointer, full detail in that date's Log entry): measured that
+  119/135 (88.1%) of struct-node (chapter/section-level) realizing acts are
+  editorial-only, confirmed the superseded-skew generalizes a third time
+  (100.0% vs. 85.0%, p ≈ 0.018, muted by a ceiling effect not a muted
+  effect), and shipped the identical `n_normative`/📎 fix to
+  `app_hierarchy.py`'s struct-level section plus a new `verify_transfer.py`
+  guard (65th check).
 
   Prior state (2026-12-19, now superseded by the bullet above — kept as a
   one-line pointer, full detail in that date's Log entry): measured that
@@ -1850,6 +1821,17 @@ paragraph here.
   real part-level citation for an article under Part II. See Log.
 
 ### Data currency
+- **New, 2026-12-26.** `app_hierarchy.py`'s qism-citation block was found to
+  have rendered zero live content since 2026-11-05 because its only data
+  source (`v_qism_void_citation`) has only ever pointed at the Special Part
+  (`doc_id -180552`), which the page's `DOC_GENERAL = -111189` scope and
+  `norm_unit` (empty for -180552, already documented 2026-12-15) can never
+  show (see Active threads > Data currency, 2026-12-26). Not fixed today
+  beyond a correct, forward-compatible no-op. Worth a deliberate sweep from
+  the other direction: which OTHER `app_hierarchy.py` features/queries
+  silently key off `DOC_GENERAL` or assume General-Part-only data and could
+  be just as dormant for the same structural reason — not yet scoped,
+  nobody has looked at this systematically.
 - ~~**Is `citation_extractor.ORDINALS`' 12-ordinal cap ("birinchi" .. "oʻn
   ikkinchi") complete for every real Civil-Code qism/band reference?**~~
   **Closed, decided yes, 2026-12-04** (see Active threads/Log for the full
@@ -2896,6 +2878,22 @@ paragraph here.
 ---
 
 ## Log
+
+### 2026-12-26 — Data currency rotation: closed the queued `v_qism_void_citation` lead — shipped the fourth evidence-kind bound-check/disclosure fix on this list (68th check), and found the UI half of the fix is structurally dormant for the live corpus — all 3 qism-void rows target the Special Part, which `app_hierarchy.py`'s per-article page never covers
+
+**Session start**: `git fetch origin main && git log origin/main..HEAD` — empty, HEAD matched `origin/main` exactly at `26ee768` (the 2026-12-25 Extractor entry above) — no unpushed-commit recovery needed. `git lfs pull` then `pip install -r requirements.txt` — fresh container, clean cold start, no surprises. Baseline `python verify_transfer.py`: **VERIFICATION PASSED, 67 checks**.
+
+**Rotation**: Extractor last touched 2026-12-25, Cleanup 2026-12-24, Data currency 2026-12-23 (oldest of the three) — today is Data currency. Read Active threads > Data currency: the 2026-12-23 entry's own "Next" pointer named a concrete, already-scoped lead — `v_qism_void_citation` (the qism-specific removed/voided-locator signal, console-only since 2026-10-28) had never had either half of the two-part treatment the other three evidence-kind grains got (LLC 2026-12-16, General Part 2026-12-19, struct-node 2026-12-23): no `verify_transfer.py` bound check, and no `app_hierarchy.py` disclosure of what its hardcoded `evidence_kind = 'normative'` filter excludes.
+
+**Measured the live population first, exhaustively** (small enough to check every row by hand, not sample): `v_qism_void_citation` carries exactly 3 edges corpus-wide — 2 normative (edge 3116, doc -262943 citing the voided 2nd qism of article 1143; edge 1864, doc -2248652 citing the voided 2nd qism of article 1066) and 1 editorial-only (edge 6622, doc -111189's own "LexUZ sharhi" cross-reference list citing the voided 2nd qism of article 6261). Too small for a superseded-vs-current permutation test to say anything (same disposition the 2026-12-23 entry itself anticipated), so shipped only the bound check and the raw `[INFO]` count, not a skew measurement — `check(0 <= n_normative <= n_total)` plus a `[INFO]` log line, same two-part shape as the other three grains minus the statistical half that genuinely doesn't apply here.
+
+**Fixed `app_hierarchy.py`'s own disclosure gap to match**: its qism-citation block (added 2026-11-05, predating all three editorial-vs-normative findings) queried `v_qism_void_citation` with a hardcoded `WHERE evidence_kind = 'normative'` and no indication anything was excluded — the identical unstated-exclusion shape the other three grains were each found and fixed for. Rewrote the query to fetch both kinds; normative hits still drive the existing sharper warning unchanged, and a new editorial-only count gets its own 📎-badged disclosure caption, matching the established visual convention exactly.
+
+**While verifying the fix would ever actually render, found the real story is bigger than a cosmetic gap**: all 3 live `v_qism_void_citation` rows have `dst_doc_id = -180552` — the Civil Code's **Special Part**, confirmed directly (`SELECT DISTINCT dst_doc_id` returns exactly one value). `app_hierarchy.py`'s per-article page is hardcoded to `DOC_GENERAL = -111189` (the General Part), and `norm_unit` — the table the whole per-article page architecture is built on — has rows only for `-111189` (386), never `-180552` (811 articles, confirmed via `struct_node` existing for it with 79 chapter/section nodes but zero `norm_unit` rows), a gap this project already documented once before, 2026-12-15, for an unrelated reason. **Net effect: this entire qism-citation UI block has shown zero live content for its whole existence since 2026-11-05** — not because of today's bug, but because its only data source (`v_qism_void_citation`) has only ever pointed at a document the page can't display, a fact nobody had connected until measuring today's specific population against `DOC_GENERAL` directly. The fix is still correct and forward-compatible (a future repeal of a General-Part qism would render it for real) — documented inline in both files so the next person who wonders "why doesn't this ever show anything" doesn't have to re-derive it.
+
+**Verified the fix is safe despite being untestable positively**: live-tested the real Streamlit app with Playwright (installed `playwright` pip package against the already-present `/opt/pw-browsers/chromium` binary — not in this container by default) — navigated to Article 173 (one of the General Part's own `has_removed_or_voided_part=True` articles; the other four candidates `v_article_currency` flagged — 63/65/66/177 — turned out to be among the already-documented `md_only` articles with no real `norm_unit` row at all, confirmed via `SELECT count(*) FROM norm_unit WHERE article_number=...` before picking a navigable one). Page rendered the "⚠️ part of this article has been removed/voided" badge correctly, with neither the normative-warning block nor the new editorial-only caption firing (both correctly empty, zero live qism hits for the General Part as measured) — no exception trace in the page body, no Python-side console error (the only console errors were Streamlit's own network-blocked telemetry call, expected and unrelated). Confirms the rewritten query/branch logic executes cleanly end-to-end, even though the positive-disclosure path can't be exercised against this corpus's current data. `app_llc.py` doesn't reference `v_qism_void_citation` at all (confirmed by grep) — no cross-app risk, nothing to change there.
+
+**Full verification**: `python verify_transfer.py`: **VERIFICATION PASSED, 68 checks** (one new); `test_transfer_e2e.py` 14/14; `citation_extractor.py` self-tests 84/84 (untouched — no extraction change). `check_sql_bindings.py` 134→135 queries (my one new unparameterized `count(*)` query in `verify_transfer.py`), 0 new finding; `check_param_arity.py` 222→223 (0 new finding — the app_hierarchy.py query's own placeholder count is unchanged at 2, this project's own checker just now resolves it as a second distinct site after the list-comprehension refactor); `check_fstring_interp.py` unchanged at 69 calls (no new SQL interpolation — both new queries are either fully parameterized or have no interpolated value at all); `pyflakes` clean on both touched files; `check_code_clones.py`/`check_regex_clones.py`/`check_enum_completeness.py`/`check_degenerate_raw_columns.py`/`check_okoz_sphere_coverage.py`/`check_dead_columns.py`/`check_dead_views.py`/`check_constant_literals.py` all re-run, byte-identical to the 2026-12-25 baseline — no new dict, regex or constant touched today. `bandit` project-wide: **71 medium/4 low (75 total)** — byte-identical to the 2026-12-25 baseline, zero new. No `build_links.py` change, no `corpus.duckdb` rebuild (`link_edge` stays at 10263 — this was a pure verify/UI-layer fix, the underlying view was never wrong).
 
 ### 2026-12-25 — Extractor rotation: picked up the 2026-12-22 entry's own queued lead — checked whether `RE_ANCHOR_SELF` has the same naming-paren spurious-anchor exposure `RE_ANCHOR_CC` has now had fixed twice — found a clean, double-confirmed negative, and extended the same question to the third anchor kind, `RE_ANCHOR_FK`, also negative; shipped both as permanent guards (66th, 67th checks)
 

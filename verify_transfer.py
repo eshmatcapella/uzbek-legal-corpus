@@ -1824,6 +1824,33 @@ def main() -> int:
             f"{st_sup_ed}/{st_sup} ({100*st_sup_ed/st_sup:.1f}%) superseded vs. "
             f"{st_cur_ed}/{st_cur} ({100*st_cur_ed/st_cur:.1f}%) still-current")
 
+        # v_qism_void_citation analogue added 2026-12-26 (Data currency
+        # rotation): the qism-specific removed/voided-locator signal
+        # (build_links.py's console-only print since 2026-10-28) is the one
+        # evidence-kind grain on this list that had never had either half of
+        # the two-part treatment the other three grains (LLC 2026-12-16,
+        # General Part 2026-12-19, struct-node above) got -- no bound check
+        # here, and app_hierarchy.py's own qism-citation block (added
+        # 2026-11-05, predating all three editorial-vs-normative findings)
+        # silently hardcoded `WHERE evidence_kind = 'normative'` into its
+        # query rather than disclosing what that filter excludes, the same
+        # unstated-exclusion shape the other three grains were found with
+        # before their own fixes. Population is tiny (3 edges corpus-wide:
+        # 2 normative, 1 editorial, confirmed directly against the live
+        # view), too small for a superseded-vs-current permutation test to
+        # say anything -- so only the bound check and the raw [INFO] count
+        # are shipped here, not a skew measurement.
+        qvc_total, qvc_normative = con.execute("""
+            SELECT count(*), count(*) FILTER (WHERE evidence_kind = 'normative')
+            FROM v_qism_void_citation
+        """).fetchone()
+        check(qvc_normative is not None and 0 <= qvc_normative <= qvc_total,
+              "v_qism_void_citation's live normative count is a real count "
+              "between 0 and its total inclusive")
+        log(f"  [INFO] v_qism_void_citation: {qvc_normative}/{qvc_total} "
+            "qism-specific void citations are normative (the citing act's "
+            "own text), not only LexUZ's editorial cross-reference apparatus")
+
     # ---------------------------------------------------------------- report
     log("\nreconciliation detail (articles needing a human decision):")
     for kind, key, detail in con.execute("""

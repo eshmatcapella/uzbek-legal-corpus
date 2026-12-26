@@ -230,24 +230,47 @@ def page_article() -> None:
             line += "  · ⚠️ **part of this article has been removed/voided**"
         st.caption(line)
         if has_voided:
-            qism_hits = q("""
-                SELECT src_doc_id, dst_qism, voided_on, voided_by_title
+            # evidence_kind split added 2026-12-26 (Data currency rotation):
+            # this query used to hardcode `evidence_kind = 'normative'` with
+            # no disclosure of what it excluded — the same unstated-exclusion
+            # shape the LLC/General-Part/struct-node 📎 fixes (2026-12-16/19/23)
+            # already found and fixed for other evidence-kind grains. Now
+            # fetches both kinds; normative hits still drive the sharper
+            # warning unchanged, editorial-only hits get their own disclosure.
+            # (Measured 2026-12-26: this whole block is currently dormant for
+            # a structural reason, not a bug in this fix -- all 3 live
+            # v_qism_void_citation rows have dst_doc_id=-180552, the Special
+            # Part, which this page's own DOC_GENERAL=-111189 scope never
+            # matches, since norm_unit itself was only ever built for the
+            # General Part (already documented 2026-12-15). Kept forward-
+            # compatible rather than dropped, since a future General Part
+            # repeal could populate it for real.)
+            qism_all = q("""
+                SELECT src_doc_id, dst_qism, voided_on, voided_by_title, evidence_kind
                 FROM v_qism_void_citation
-                WHERE dst_doc_id = ? AND dst_article_number = ? AND evidence_kind = 'normative'
-                ORDER BY src_doc_id
+                WHERE dst_doc_id = ? AND dst_article_number = ?
+                ORDER BY evidence_kind <> 'normative', src_doc_id
             """, [DOC_GENERAL, article_number])
+            qism_hits = [h for h in qism_all if h[4] == 'normative']
+            qism_ed_only = [h for h in qism_all if h[4] != 'normative']
             if qism_hits:
                 st.warning(
                     f"**{len(qism_hits)} citation(s) below point at the exact "
                     "qism that was later removed/voided** (not just somewhere "
                     "in this article) — sharper than the article-level flag above:")
-                for src_doc_id, dst_qism, voided_on, voided_by in qism_hits:
+                for src_doc_id, dst_qism, voided_on, voided_by, _ in qism_hits:
                     src_title, src_date = q(
                         "SELECT doc_title, doc_date FROM act WHERE doc_id = ?",
                         [src_doc_id])[0]
                     st.caption(f"*{src_title[:100]}* ({src_date}) cites the "
                                f"**{dst_qism}**, voided {voided_on}"
                                + (f" by {voided_by[:70]}" if voided_by else "") + ".")
+            if qism_ed_only:
+                st.caption(
+                    f"Also cited by {len(qism_ed_only)} act(s) pointing at the "
+                    "same voided qism, but only via LexUZ's editorial "
+                    "cross-reference apparatus, not the citing act's own "
+                    "normative text 📎 — not shown above.")
         with st.expander("Full amendment history (mined from LexUZ's amendment_note)"):
             for date, ctype, locator, act_no, eff_date, evidence, amend_title in q("""
                 SELECT am.amend_date, am.change_type, am.locator, am.amend_act_number,
