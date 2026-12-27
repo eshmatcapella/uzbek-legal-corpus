@@ -779,7 +779,115 @@ paragraph here.
   and closed; its `act.doc_number` side finding was likewise already
   closed by Cleanup's 2026-12-15 session, see Backlog history.)
 
-- **Cleanup rotation — current state: picked up the 2026-12-21 entry's own
+- **Cleanup rotation — current state: built the 2026-12-24 entry's own
+  queued, concretely-scoped angle — a heading-vs-cross-reference classifier
+  requiring the text *after* a candidate "`<N>-modda`" number to look like a
+  real title, not just trusting preceding punctuation. The tight classifier
+  requires three conditions together: (a) bare "modda." with no case suffix
+  (rejects "moddasi"/"moddaning"/"moddasiga" mid-sentence references), (b)
+  not directly preceded by an opening quote mark (rejects a QUOTED insertion
+  into a DIFFERENT act's own structure — found live on docs -2456411/
+  -1727648/-3832383), (c) the next word after the period starts uppercase
+  (title-shaped continuation, not a continuing lowercase clause). Re-ran the
+  12-24 entry's own 409-row `repeal_clause` modda-locator population (408
+  after excluding one Roman-numeral locator, "XX moddasi," out of scope for
+  a digit-anchored regex) with it. **Old loose substring check reproduces
+  exactly: 269/408 (65.9%) "found." New tight classifier: 19/408 (4.7%)
+  "found."** Root-caused the 250-row drop: the DOMINANT confound turned out
+  to be a THIRD one the 12-24 entry hadn't identified (neither repeal-erases-
+  heading nor embedded-cross-code-citation) — every Uzbek act's own text
+  opens with a publication-history preamble literally listing citations to
+  the GAZETTE's own numbering ("...Axborotnomasi, 1994-yil, № 5, 113-modda;
+  ..."), which trivially contains "`<N>-modda`" as a substring for dozens of
+  small, common numbers regardless of the act's own content — the loose
+  regex (no suffix/continuation check at all) counted every one of these as
+  "found." **Hand-verified all 19 tight survivors directly against
+  `full_text`** (not just trusted the regex): every one is a genuine own-
+  heading of a different omnibus "ayrim qonun hujjatlariga oʻzgartish"
+  amendment act, each introducing a numbered item amending some other,
+  separately-named law. **This is a materially cleaner "found" signal, but
+  does NOT resolve what "missing" means** — the 12-24 entry's three reasons
+  (repeal genuinely erasing the heading; raw-scrape truncation; non-"modda"
+  heading formats) still apply unchanged to the other 389 rows. **Also
+  closed the OTHER half of the 12-24 queued angle, as a negative result**:
+  tried the same tight classifier on the corpus-wide `max heading found` vs.
+  `article_count` comparison it was proposed for — barely moves the needle
+  (623/731 mismatch vs. the loose regex's 624/731), because that
+  comparison's dominant confound is different and a regex can't fix it:
+  `article_count` itself does not mean "max own modda number" for the same
+  omnibus-amendment-act class just verified (doc -2456411, article_count=25,
+  genuinely has its own items running 4..30 non-sequentially — hand-
+  confirmed, not a scrape gap). **Decision: shipped a permanent
+  `verify_transfer.py` guard (69th check)** locking in the exact 19 hand-
+  verified `clause_id`s as a regression guard, plus an `[INFO]` line with
+  both figures — but no corpus-wide `article_count` check (closed as a
+  documented negative result, same precedent as 2026-12-13/-24). Confirmed
+  `article_count` (the `documents/` parquet column, distinct from the
+  `act`/`norm_unit` schema) has zero live references anywhere in
+  `build_links.py`/`build_corpus_db.py`/`build_llc.py`/either Streamlit app
+  today — the non-sequential-numbering discovery has zero live impact,
+  filed to Backlog as a curiosity, not an urgent fix. `verify_transfer.py`:
+  **VERIFICATION PASSED, 69 checks** (one new). `test_transfer_e2e.py`
+  14/14; `citation_extractor.py` self-tests 84/84 (untouched — no extractor
+  change today, no `build_links.py` change, no `corpus.duckdb` rebuild,
+  only `verify_transfer.py` touched). All eleven standalone Cleanup checks
+  re-run clean: `check_fstring_interp.py` 69 calls (0 new — both new
+  queries are placeholder-parameterized, not f-string interpolated);
+  `check_sql_bindings.py` 137 queries, `check_param_arity.py` 225 calls,
+  both clean against the new queries' own placeholder/row-shape match;
+  `check_code_clones.py`/`check_regex_clones.py`/`check_constant_literals.py`/
+  `check_dead_columns.py`/`check_dead_views.py`/
+  `check_degenerate_raw_columns.py`/`check_enum_completeness.py`/
+  `check_okoz_sphere_coverage.py` all re-run clean, no new finding. `pyflakes`
+  clean on all four touched/checked files (caught and fixed one
+  missing-placeholder f-string on the new `[INFO]` log line before it
+  shipped). `bandit` project-wide: confirmed via `git stash` that 71
+  medium/4 low (75 total) is the TRUE pre-existing baseline as of the
+  2026-12-26 commit (not 69/4/73 as the 2026-12-25 entry's own text
+  states) — byte-identical before and after today's edit, zero new finding;
+  the 2026-12-25 entry's own count is now known to be stale by this point,
+  flagged here rather than silently trusted. Both Streamlit apps
+  `py_compile`-checked; no schema/table/view/column changed, so no deeper
+  app sanity pass needed (`article_count` already confirmed zero live
+  references, see above). Fresh container cold start (git-lfs pointer
+  stubs + no pip packages installed): `git lfs pull` + `pip install -r
+  requirements.txt` installed cleanly, no drift. **Session-start git check
+  found a real recurrence of this file's own documented failure mode**: HEAD
+  was detached ONE COMMIT AHEAD of `origin/main` (the 2026-12-26 entry's own
+  `42cb074`, the 68th-check commit) — a prior session's own final `git push`
+  had silently not reached the remote, same pattern as 2026-12-21/-23's own
+  near-misses. Fixed before touching anything else: `git checkout main &&
+  git merge --ff-only 42cb074 && git push origin main`, confirmed
+  `origin/main` now matches via a fresh `git fetch`. Last touched
+  2026-12-27.** See Log, 2026-12-27, for the full trace.
+
+  **Next Cleanup rotation**: both halves of the 12-24 queued angle are now
+  closed (one shipped as a guard, one closed as a documented negative
+  result). A fresh, concretely-scoped angle for next time: the gazette-
+  preamble confound discovered today is itself a reusable signal, not just
+  a source of noise — every act's own publication-history preamble follows
+  a fixed, parseable grammar ("`<date>-yil, № <N>, <M>-modda`"); nobody has
+  yet checked whether `build_links.py`'s own citation extraction ever
+  mistakes one of THESE gazette citations for a real Civil-Code citation
+  the way the loose `repeal_clause` check did today — worth auditing
+  `citation_extractor.py`'s anchor/stop regexes specifically against this
+  preamble shape, corpus-wide, as a precision check in its own right (an
+  Extractor-rotation angle, not Cleanup, but discovered during Cleanup work
+  — flagging across rotations rather than let it go unrecorded). Also
+  still open, lower priority: the `band` target_locator suffix (8 rows) was
+  never separately tried, low expected value given the `modda` result.
+  `DAILY_REVIEW.md` remains ~1.1MB+/13,400+ lines, a standing low-priority
+  item.
+
+  Prior state (2026-12-24, now superseded by the bullet above — kept as a
+  one-line pointer, full detail in that date's Log entry): scoped the same
+  409-row population with a loose substring check (269/409 "found") and
+  found the signal invalid in both directions for three distinct reasons;
+  documented, no guard shipped.
+
+  Prior state (2026-12-21, now superseded by the bullet above — kept as a
+  one-line pointer, full detail in that date's Log entry): picked up the
+  2026-12-21 entry's own
   queued, not-yet-scoped lead — design what "independently corroborate a
   title-match" would mean for `repeal_clause`'s dominant tiers (`date+title`
   710 rows, `date+substring` 81 rows) against `documents/full_text`. Scoped
@@ -2395,6 +2503,25 @@ paragraph here.
   just worth a second look if a future session wants to push further.
 
 ### Cleanup
+- **`documents/train-00000-of-00001.parquet`'s own `article_count` column
+  does not mean "max number used in the act's own `modda` headings" for
+  omnibus "ayrim qonun hujjatlariga oʻzgartish" amendment acts.** Found
+  2026-12-27 while building the heading classifier for the `repeal_clause`
+  modda-presence re-check (see Active threads > Cleanup and that date's Log
+  entry). Doc -2456411: recorded `article_count=25`, but its own genuine,
+  hand-verified top-level items run 4, 5, 7, 8, 9, 10, 12, 13, 14, 16, 17,
+  18, 20, 23, 24, 26, 28, 29, 30 (non-sequential, max 30) — not a scrape
+  gap, every one of those headings is real. `article_count` likely counts
+  something else for this document class (not yet determined what) rather
+  than the max/count of its own `modda` headings. **Zero live impact**:
+  confirmed by direct grep that `article_count` (this column, from the
+  `documents/` parquet — distinct from anything in the `corpus.duckdb`
+  schema) has zero references anywhere in `build_links.py`/
+  `build_corpus_db.py`/`build_llc.py`/`app_hierarchy.py`/`app_llc.py`
+  today. Filed as a documented curiosity, not pursued further — nothing
+  reads this column, so there is nothing to fix. Worth a look only if a
+  future session finds a real use for `article_count` and needs to know
+  its true semantics first.
 - ~~**`documents/train-00000-of-00001.parquet` exists, is pulled by every
   session's own `git lfs pull`, and is read by zero `.py` files.**~~ **Found
   and resolved (as "intentionally unused, now independently useful")
@@ -2878,6 +3005,30 @@ paragraph here.
 ---
 
 ## Log
+
+### 2026-12-27 — Cleanup rotation: built the heading-vs-cross-reference classifier the 2026-12-24 entry queued, closing both halves of its angle — a 269/408→19/408 cleaner (hand-verified) `repeal_clause` modda-presence signal shipped as a guard (69th check), a corpus-wide `article_count` check closed as a negative result; also recovered an unpushed commit left from the prior session
+
+**Session start**: `git fetch origin main && git log origin/main..HEAD` — HEAD was detached ONE COMMIT AHEAD of `origin/main`: `42cb074` (the 2026-12-26 entry's own 68th-check commit) existed on HEAD but had never been merged into `main` or pushed — the prior session's own final `git push` silently did not reach the remote, the exact recurring failure mode this file's own entries have hit before (2026-12-21, 2026-12-23). Fixed before touching anything else: `git checkout main && git merge --ff-only 42cb074 && git push origin main`, then `git fetch origin main` again to confirm `origin/main` now matches `HEAD` exactly. Fresh container cold start: both parquets were git-lfs pointer stubs; `git lfs pull` then `pip install -r requirements.txt` installed cleanly, no drift. Baseline `python verify_transfer.py`: **VERIFICATION PASSED, 68 checks**.
+
+**Rotation**: Data currency 2026-12-26 (most recent), Extractor 2026-12-25, Cleanup 2026-12-24 (oldest of the three) — today is Cleanup. Read Active threads > Cleanup: the 2026-12-24 entry's own "Next" pointer was concrete and unclaimed — a heading-vs-cross-reference classifier requiring the text *following* a candidate "`<N>-modda`" number to look like a real title (a capitalized phrase ending before the next full stop), not just trusting preceding punctuation, which that entry sketched but didn't build. It was proposed to unlock two things at once: (1) a real corpus-wide `article_count`-accuracy check, and (2) a cleaner `modda`-presence corroboration signal for `repeal_clause`.
+
+**Built the classifier** (scratchpad `heading_classifier.py`): three conditions together, not punctuation context alone — (a) the bare word "modda" immediately followed by a period, not a case-suffixed form ("moddasi"/"moddaning"/"moddasiga"/"moddalari") that marks a mid-sentence grammatical reference rather than a heading; (b) not directly preceded by an opening quote mark ("""/"«"/"'"), which flags a QUOTED insertion into a DIFFERENT act's own structure; (c) the next word after the period starts with a capital letter (title-shaped continuation). Sanity-tested against the four hand-verified docs the 2026-12-24 entry already traced by hand: doc -2640977 (known false positive, the Criminal Code cross-reference) → correctly 0 candidates, since "moddasiga" fails condition (a). Doc -1421428 (known scrape-gap, real last article 14 despite `article_count=1`) → initially returned 71 as the max, not 14 — investigation showed the full 480-byte scrape is a single QUOTED insertion ("“71-modda. ...”") followed by the act's own real, unquoted final clause ("14-modda. Ushbu Qonun..."); added condition (b) specifically to fix this, after which it correctly returns 14. Doc -2456411 (the omnibus repeal act) initially returned 3481 as the max — tracing it found the SAME quoted-insertion shape, at a much larger scale: this act's own text is a list of amendment instructions, each introducing a QUOTED article number being inserted into some OTHER code being amended ("...bilan toʻldirilsin:\n\n“1811-modda. ..."); condition (b) fixed this case too, correctly reducing the max to 30 (this act's own real last item). Doc -6446817 (bare "56." numbering, no word "modda" at all) → correctly 0 candidates, confirmed still out of scope by construction, not a classifier failure.
+
+**Re-ran the 2026-12-24 entry's own 409-row `repeal_clause` modda-locator population with the fixed classifier.** First reconciled the population exactly: one row (clause_id 222, locator "XX moddasi") uses a Roman-numeral locator with zero parseable digits — my first pass's `all()`-over-an-empty-list bug counted it as vacuously "found" under both methods; excluded it (same precedent as the already-excluded Roman-numeral `boʻlim` class), leaving 408 rows. With that fixed, the loose substring check (`\b{n}\s*-\s*modda`, requiring ALL numbers in a multi-number locator to be found, matching how the 2026-12-24 entry scoped it) reproduces **exactly 269/408 (65.9%)** — confirming the methodology now matches precisely. The tight classifier, same population, same "all numbers" convention: **19/408 (4.7%) "found."**
+
+**Root-caused the 250-row drop before trusting it**, hand-tracing a sample of the loose-found/tight-missing rows. Two classes matched conditions (a)/(b) exactly as designed (the known case-suffix and quoted-insertion confounds). But the DOMINANT class — well over half the 250 — was a THIRD confound neither this entry's own classifier design nor the 2026-12-24 entry's four reasons had anticipated: **every Uzbek legal act's own `full_text` opens with a publication-history preamble that lists citations to the GAZETTE's own internal numbering** — e.g. "...Axborotnomasi, 1994-yil, № 5, 113-modda; 1998-yil, № 5-6, 102-modda; ..." ("Bulletin, 1994, No. 5, article 113"). This is a citation to WHERE the act was published, using "`-modda`" for the bulletin's own item number — it has nothing to do with the citing act's own article structure, yet the loose regex (no suffix or continuation check at all) counts every one of these as "found" for any locator number small enough to coincide with a real bulletin item number, which is most of them. This single confound, not embedded cross-code citations (which are comparatively rare — only 2 of the sampled flips), explains most of the collapse from 65.9% to 4.7%.
+
+**Hand-verified all 19 tight survivors directly against `full_text`** before trusting the regex alone (the same discipline the 2026-12-24 entry itself used): printed 40-character context around every match. All 19 are genuine own-document headings of omnibus "ayrim qonun hujjatlariga oʻzgartish" (amendment-to-various-laws) acts — each a numbered top-level item introducing an amendment to some OTHER, separately-named law, correctly preceded by a sentence-ending period (not a quote) and followed by a capitalized continuation. 18 of the 19 happen to cite one of two well-known laws using near-identical boilerplate ("Oʻzbekiston Respublikasining 2001-yil 6-dekabrda qabul qilingan..."), which is why the matches look repetitive at a glance — confirmed each is a genuinely different `dst_doc_id`, not a duplicate row or a self-match artifact.
+
+**Tried the SAME tight classifier on the corpus-wide `max heading found` vs. `article_count` comparison** it was originally proposed to unlock (all 24,267 `documents/` rows). Result: **623/731 mismatch, barely different from the loose regex's 624/731** — tightening the regex essentially doesn't move this specific comparison. Traced why: its dominant confound is different from `repeal_clause`'s. Re-examining doc -2456411 (already traced above for the quoted-insertion fix) found that even after that fix, its own genuine top-level items run 4, 5, 7, 8, 9, 10, 12, 13, 14, 16, 17, 18, 20, 23, 24, 26, 28, 29, 30 — non-sequential, skipping many numbers, max 30 — against a recorded `article_count` of 25. This is not a scrape gap (every one of those headings is real, hand-confirmed) — `article_count` for this document class (omnibus amendment acts, whose own structure is a flat numbered instruction list, not sequentially-numbered substantive articles) simply does not mean "the max number used in the act's own `modda` headings." A heading classifier, however tight, cannot fix a mismatch in what the OTHER side of the comparison means.
+
+**Decision, two parts.** (1) Shipped a new permanent `verify_transfer.py` guard (69th check): locks in the exact 19 hand-verified `clause_id`s as a regression guard (same "hand-verified exact set" precedent as the 55th/64th checks), plus an `[INFO]` line reporting both the old (269/408) and new (19/408) figures. This is a genuinely cleaner signal for a specific, narrow, hand-verified set — explicitly NOT a general-purpose presence check, and explicitly NOT a resolution of what "missing" means for the other 389 rows (the 2026-12-24 entry's reasons (1)-(3) still apply unchanged to them). (2) No corpus-wide `article_count` check shipped — closed as a documented negative result in a `verify_transfer.py` comment, same precedent as the 2026-12-13/-24 entries' own "didn't work, here's exactly why" write-ups, so a future session doesn't re-spend a day rediscovering the same confound.
+
+**Checked for live impact before filing anything to Backlog**: grepped `article_count` (the `documents/` parquet's own column, distinct from anything in the `corpus.duckdb` schema) across `build_links.py`/`build_corpus_db.py`/`build_llc.py`/`app_hierarchy.py`/`app_llc.py` — zero references anywhere. The non-sequential-numbering discovery has zero live impact today; filed to Backlog as a documented curiosity, not an urgent fix (see Backlog > Cleanup).
+
+**Full verification**: `python verify_transfer.py`: **VERIFICATION PASSED, 69 checks** (one new). `test_transfer_e2e.py`: **14/14**. `citation_extractor.py` self-tests: **84/84** (untouched — no extractor change today). No `build_links.py` change, no `corpus.duckdb` rebuild — only `verify_transfer.py` touched (+100 lines), per this file's own "don't rebuild wholesale" rule. All eleven standalone Cleanup checks re-run: `check_fstring_interp.py` **69 calls, 0 new** (both new queries use `?` placeholders, not f-string interpolation); `check_sql_bindings.py` **137 queries**, `check_param_arity.py` **225 calls**, both clean against the two new queries' own placeholder/row-shape match; `check_code_clones.py`/`check_regex_clones.py`/`check_constant_literals.py`/`check_dead_columns.py`/`check_dead_views.py`/`check_degenerate_raw_columns.py`/`check_enum_completeness.py`/`check_okoz_sphere_coverage.py` all re-run clean, no new finding. `pyflakes`: caught one real issue before it shipped — the new `[INFO]` log line's f-string had no `{}` placeholders at all (an unnecessary `f` prefix, not a functional bug); fixed by dropping the `f` prefix, re-checked clean on all four touched/relevant files. `bandit` project-wide: **71 medium/4 low (75 total)**, confirmed via `git stash`/`git stash pop` to be the TRUE pre-existing baseline as of the 2026-12-26 commit, byte-identical before and after today's edit — zero new finding. Note: the 2026-12-25 entry's own text states "69 medium/4 low (73 total)" for what should be the same lineage; that figure is now known to be stale by this point (environment/bandit-version drift between sessions, not re-diagnosed further since it doesn't affect today's own zero-delta conclusion) — flagged here rather than silently propagated. Both Streamlit apps `py_compile`-checked; no schema/table/view/column changed today, so no deeper app query-resolution pass was needed.
+
+**Next Cleanup rotation**: see Active threads — both halves of the 2026-12-24 queued angle are closed. A fresh, concretely-scoped angle for next time, discovered today: the gazette publication-history preamble ("`<date>-yil, № <N>, <M>-modda`") follows a fixed, parseable grammar and is universal across acts — worth checking whether `citation_extractor.py`'s own anchor/stop regexes (built for Civil-Code citations specifically) ever mistake one of these for a real citation, corpus-wide — flagged for a future Extractor rotation even though discovered during Cleanup work. Lower priority: the `band` target_locator suffix (8 rows) still never separately tried. `DAILY_REVIEW.md` remains ~1.1MB+/13,400+ lines, a standing low-priority item.
 
 ### 2026-12-26 — Data currency rotation: closed the queued `v_qism_void_citation` lead — shipped the fourth evidence-kind bound-check/disclosure fix on this list (68th check), and found the UI half of the fix is structurally dormant for the live corpus — all 3 qism-void rows target the Special Part, which `app_hierarchy.py`'s per-article page never covers
 

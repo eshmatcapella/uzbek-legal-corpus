@@ -1658,6 +1658,106 @@ def main() -> int:
         # unscoped angle for whoever picks this up next, should a cheap
         # win turn out to exist after all.
 
+        # Cleanup rotation, 2026-12-27: built that exact classifier and
+        # re-ran the 2026-12-24 measurement with it. The tight classifier
+        # requires THREE conditions a heading must meet, not punctuation
+        # context alone: (a) the bare word "modda" immediately followed by
+        # a period -- NOT a case-suffixed form ("moddasi"/"moddaning"/
+        # "moddasiga"/...) that marks a mid-sentence grammatical reference;
+        # (b) not directly preceded by an opening quote mark (""/"«"/"'"),
+        # which flags a QUOTED insertion into a DIFFERENT act's structure
+        # (same shape as gold_id 87's "quoted inserted sentence" class) --
+        # found live on docs -2456411/-1727648/-3832383, e.g. "...bilan
+        # toʻldirilsin:\n\n"1811-modda. ..." inserts article 1811 into a
+        # DIFFERENT code being amended, not this document's own structure;
+        # (c) the next word after the period starts with a capital letter
+        # (title-shaped continuation, not a continuing lowercase clause).
+        # **Re-ran the SAME 408-row population** (409 minus one Roman-
+        # numeral locator, "XX moddasi" clause_id 222, out of scope for a
+        # digit-anchored regex, same precedent as the already-excluded
+        # `boʻlim` Roman-numeral class): **loose "found" reproduces exactly,
+        # 269/408 (65.9%); tight "found" collapses to 19/408 (4.7%)**.
+        # Root-caused the 250-row drop by hand-tracing a sample of each:
+        # the DOMINANT confound turned out to be neither of the two the
+        # 2026-12-24 entry already knew about, but a THIRD one specific to
+        # this corpus -- every Uzbek legal act's own text opens with a
+        # publication-history preamble literally listing citations to the
+        # GAZETTE's own numbering ("...Axborotnomasi, 1994-yil, № 5,
+        # 113-modda; 1998-yil, № 5-6..."), which trivially contains
+        # "<N>-modda" as a substring for dozens of small, common numbers --
+        # the loose regex (`\b{n}\s*-\s*modda`, no suffix/continuation
+        # check at all) counts every one of these as "found", regardless
+        # of whether the act has anything to do with its own article N.
+        # Hand-verified all 19 tight survivors directly against `full_text`
+        # (not just trusted the regex): every one is a genuine own-heading
+        # of an omnibus "ayrim qonun hujjatlariga oʻzgartish" amendment
+        # act, each introducing a numbered item that amends some OTHER,
+        # separately-named law (18 of 19 happen to cite the same two
+        # well-known laws, which is why the surrounding text looks
+        # repetitive -- confirmed each is a DIFFERENT `dst_doc_id`, not a
+        # duplicate row). **This is a materially cleaner "found" signal --
+        # but it does NOT resolve what "missing" means**: reasons (1)-(3)
+        # from the 2026-12-24 comment above (repeal genuinely erasing the
+        # heading; raw-scrape truncation; non-"modda" heading formats)
+        # still apply unchanged to the other 389 rows, so this still
+        # doesn't become a bound/gap check either way for them.
+        # **Also closed the OTHER half of 2026-12-24's queued angle, as a
+        # negative result**: tried the same tight classifier on the
+        # corpus-wide `max heading found` vs `article_count` comparison it
+        # was originally proposed for. It barely moves the needle (623/731
+        # mismatch vs. the loose regex's 624/731) -- tightening the regex
+        # fixes the embedded-cross-reference confound (confirmed separately
+        # above) but NOT this comparison's dominant confound, which is
+        # different: `article_count` itself does not mean "max own modda
+        # number" for the same omnibus amendment-act class just verified
+        # above (doc -2456411, article_count=25, genuinely has its own
+        # items running 4..30 non-sequentially -- hand-confirmed, not a
+        # scrape gap). A heading classifier, however tight, cannot fix a
+        # mismatch in what the comparison's OTHER side means. **Decision:
+        # no corpus-wide article_count check shipped** -- closing that
+        # angle as a documented negative result, same precedent as the
+        # 2026-12-13/-24 "didn't work, here's exactly why" entries. Only
+        # the repeal_clause modda-presence refinement below ships as a
+        # guard; it is a genuinely cleaner, hand-verified signal for a
+        # specific, exact, now-locked-in 19-row set -- not a general-
+        # purpose heading/article_count checker.
+        RE_TIGHT_HEADING_ = re.compile(
+            r'(?<![-\d"\u201c\u00ab\u2018])(\d{1,4})\s*-\s*modda\.\s*(\S)'
+        )
+        KNOWN_TIGHT_CORROBORATED_CLAUSES_ = {
+            3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 21, 345,
+        }
+        tight_rows_ = con.execute("""
+            SELECT clause_id, dst_doc_id, target_locator FROM repeal_clause
+            WHERE clause_id = ANY(?)
+        """, [sorted(KNOWN_TIGHT_CORROBORATED_CLAUSES_)]).fetchall()
+        tight_doc_ids_ = list({d for _, d, _ in tight_rows_})
+        tight_text_by_doc_ = {
+            d_id: text or "" for d_id, text in con.execute("""
+                SELECT doc_id, full_text FROM read_parquet(?) WHERE doc_id = ANY(?)
+            """, [DOCUMENTS.as_posix(), tight_doc_ids_]).fetchall()
+        }
+        tight_regressed_ = []
+        for clause_id, dst_doc_id, tl in tight_rows_:
+            nums = [int(x) for x in re.findall(r"\d+", tl)]
+            text = tight_text_by_doc_.get(dst_doc_id, "")
+            ok = all(
+                any(int(m.group(1)) == n and m.group(2).isupper()
+                    for m in RE_TIGHT_HEADING_.finditer(text))
+                for n in nums
+            )
+            if not ok:
+                tight_regressed_.append((clause_id, dst_doc_id, tl))
+        check(len(tight_regressed_) == 0,
+              "the 19 hand-verified repeal_clause modda-locator rows the tight "
+              "heading classifier corroborates still corroborate",
+              f"{len(tight_regressed_)} regressed: {tight_regressed_}" if tight_regressed_ else "")
+        log("  [INFO] repeal_clause modda-locator presence, 408 rows: loose "
+            "substring check finds 269 (65.9%, dominated by gazette-preamble "
+            "and case-suffix noise); tight heading classifier finds only the "
+            "19 (4.7%) hand-verified above -- a materially cleaner but much "
+            "narrower signal, not a general presence check")
+
         sup = con.execute(
             "SELECT count(DISTINCT doc_id) FROM v_act_currency WHERE derived_status='superseded'"
         ).fetchone()[0]
