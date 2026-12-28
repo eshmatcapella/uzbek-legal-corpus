@@ -1244,6 +1244,108 @@ def main() -> int:
               f"{len(fk_self_naming_hits_)} flagged: {fk_self_naming_hits_}"
               if fk_self_naming_hits_ else "")
 
+        # Extractor rotation, 2026-12-28: the 2026-12-25 entry's own fresh-
+        # angle pointer asked a related but INVERTED question about naming-
+        # paren exposure -- not a spurious ANCHOR appearing inside a "(...
+        # deb yuritiladi)" clause (the bug class fixed for RE_ANCHOR_CC,
+        # measured zero for RE_ANCHOR_SELF/RE_ANCHOR_FK just above), but a
+        # missing STOP: `_blank_naming_parens()` necessarily blanks the
+        # literal word "Qonun" whenever a document self-names itself
+        # "Qonun" via "(bundan buyon matnda ... Qonun deb yuritiladi)" --
+        # could that ever destroy a genuine RE_STOP_QONUN_BARE stop-signal
+        # (the bare word itself, or an earlier RE_ACT_QUALIFIER
+        # "toʻgʻrisida" in the same gap that condition (b) needs) that
+        # `extract()` would otherwise have used to correctly stop scanning,
+        # letting it wrongly keep attributing later clauses to the Civil
+        # Code? This inverts the precedent `_blank_naming_parens()`'s own
+        # docstring already documents (2026-11-18): leaving RE_STOP's bare
+        # "kodeksi" unblanked inside the Code's OWN naming clause caused a
+        # FALSE stop, not a missed one, which is why full blanking was
+        # shipped in the first place -- this checks whether that same fix
+        # has a cost in the opposite direction for "Qonun" specifically.
+        #
+        # Scoped first, cheaply: of 3,523 naming-paren spans across all
+        # 10,348 candidate rows' three source fields, 51 contain a bare
+        # "Qonun" match at all (the idiom's own alias token) -- real text
+        # for a destroyed stop-signal to live in, not vacuously zero. None
+        # of the 51 have "ushbu/mazkur/shu" directly before "Qonun" inside
+        # the span itself (condition (a) never applies here), but several
+        # do have an earlier RE_ACT_QUALIFIER inside the SAME span (e.g.
+        # "... toʻgʻrisida"gi Qonun deb yuritiladi)"), which condition (b)
+        # could need.
+        #
+        # Checked the real effect directly rather than reasoning about it:
+        # monkey-patched `_blank_naming_parens()` to blank every naming-
+        # paren span exactly as today EXCEPT it leaves any
+        # RE_ACT_QUALIFIER/RE_STOP_QONUN_BARE match inside that span
+        # untouched (verbatim), blanking only the rest -- isolating purely
+        # the stop-signal question without reintroducing the already-
+        # measured, already-intentional anchor-blanking effect. Ran
+        # `extract()` with real `build_links.py` parameters
+        # (`allow_fk_alias`, `is_the_code`, `doc_type`) across all 10,348
+        # candidate rows / 19,553 (row, field) pairs, both ways, and diffed
+        # the output directly (not a synthetic re-implementation -- the
+        # same `extract()`-output-diff method the 2026-12-11 and 2026-12-03
+        # entries already used for this exact reason). **0 of 19,553 pairs
+        # differ.** Not because the 51 spans are unreachable -- several sit
+        # in rows that also mention "kodeks"/"FK" elsewhere in the same
+        # row -- but because in every case the window containing the
+        # naming-paren either closes (a different anchor or end-of-text)
+        # before any Civil-Code clause could be wrongly attributed past it,
+        # or a later, un-blanked occurrence of the same signal (a direct-
+        # attachment "Qonun N-moddasining", condition (c), needing no
+        # qualifier or demonstrative at all) already stops the scan
+        # correctly regardless of what the naming paren itself contained.
+        # A genuine negative result, not a vacuous one -- guarded so a
+        # future corpus update can't silently reopen it.
+        qonun_naming_paren_diffs_ = []
+        orig_blank_naming_parens_ = cx_._blank_naming_parens
+
+        def _blank_keep_qonun_stop_(text: str) -> str:
+            out_ = text
+            for pat_ in (cx_.RE_NAMING_PAREN, cx_.RE_NAMING_PAREN_CC_DASH):
+                for m_ in pat_.finditer(out_):
+                    span_ = m_.group(0)
+                    keep_ = [False] * len(span_)
+                    for sub_ in (cx_.RE_ACT_QUALIFIER, cx_.RE_STOP_QONUN_BARE):
+                        for sm_ in sub_.finditer(span_):
+                            for i_ in range(sm_.start(), sm_.end()):
+                                keep_[i_] = True
+                    new_span_ = "".join(c_ if k_ else " " for c_, k_ in zip(span_, keep_))
+                    out_ = out_[:m_.start()] + new_span_ + out_[m_.end():]
+            return out_
+
+        for row_id, doc_id, doc_type, *qonun_texts_ in con.execute(f"""
+            SELECT file_row_number, doc_id, doc_type,
+                   article_text, cross_references, amendment_note
+            FROM {raw}
+            WHERE regexp_matches(lower(coalesce(article_text,'') || ' ' || coalesce(cross_references,'')
+                                       || ' ' || coalesce(amendment_note,'')), 'kodeks|\\bfk\\b')
+        """).fetchall():
+            is_code_qonun_ = doc_id in alias_cc_docs_
+            for field, text in zip(alias_fields_, qonun_texts_):
+                if not text:
+                    continue
+                before_ = cx_.extract(text, allow_fk_alias=doc_id in alias_fk_docs_,
+                                       is_the_code=is_code_qonun_, doc_type=doc_type)
+                cx_._blank_naming_parens = _blank_keep_qonun_stop_
+                try:
+                    after_ = cx_.extract(text, allow_fk_alias=doc_id in alias_fk_docs_,
+                                          is_the_code=is_code_qonun_, doc_type=doc_type)
+                finally:
+                    cx_._blank_naming_parens = orig_blank_naming_parens_
+                if before_ != after_:
+                    qonun_naming_paren_diffs_.append((row_id, doc_id, field))
+        check(len(qonun_naming_paren_diffs_) == 0,
+              "a naming-paren span that blanks away the bare 'Qonun' word "
+              "(or an earlier RE_ACT_QUALIFIER in the same span) never "
+              "changes extract()'s real output -- RE_STOP_QONUN_BARE has "
+              "no missed-stop exposure to _blank_naming_parens()'s own "
+              "space-fill",
+              f"{len(qonun_naming_paren_diffs_)} (row, field) pairs "
+              f"differ: {qonun_naming_paren_diffs_}"
+              if qonun_naming_paren_diffs_ else "")
+
         alias_flags = []
         for row_id, doc_id, doc_type, *alias_texts in con.execute(f"""
             SELECT file_row_number, doc_id, doc_type, article_text, cross_references, amendment_note
