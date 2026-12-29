@@ -574,63 +574,94 @@ paragraph here.
   `RE_STOP` itself could generalize from, the way `RE_SHORT_OTHER_CODE`
   generalized from one found instance to four.
 
-- **Data currency rotation — current state: closed the 2026-12-23 entry's own
-  queued `v_qism_void_citation` lead — the fourth and last evidence-kind
-  grain on this list to get the two-part bound-check/disclosure treatment
-  (LLC 2026-12-16, General Part 2026-12-19, struct-node 2026-12-23, this one
-  2026-12-26). Measured the live population exhaustively (only 3 edges
-  corpus-wide, small enough to hand-check every row rather than sample): 2
-  normative (article 1143's and 1066's voided 2nd qism, each cited by a
-  separate amending act's own text), 1 editorial-only (article 6261's voided
-  2nd qism, cited only by the Code's own "LexUZ sharhi" cross-reference
-  list). Too small for a permutation test (as the 2026-12-23 entry itself
-  anticipated), so shipped only a `verify_transfer.py` bound check (0 ≤
-  n_normative ≤ n_total) plus a raw `[INFO]` count (68th check), and fixed
-  `app_hierarchy.py`'s matching gap — its qism-citation block (added
-  2026-11-05, predating all three prior 📎 fixes) hardcoded `WHERE
-  evidence_kind = 'normative'` with no disclosure of what that excluded;
-  rewrote it to show the normative warning unchanged and add a 📎-badged
-  caption for any editorial-only hits.
-  **Checking whether the fix would ever actually render surfaced the real
-  finding**: all 3 live rows have `dst_doc_id = -180552`, the Civil Code's
-  Special Part — and `app_hierarchy.py`'s per-article page is built entirely
-  on `DOC_GENERAL = -111189` (General Part), whose `norm_unit` table (the
-  per-article page's own foundation) has never had Special Part rows at all
-  (already documented 2026-12-15, for an unrelated reason). **This whole
-  qism-citation UI block has rendered zero live content since it was built,
-  2026-11-05** — not a bug introduced today, a structural fact about where
-  this signal's data lives vs. what the page can show, never previously
-  connected. The fix ships anyway as a correct, forward-compatible no-op (a
-  future General-Part qism void would render it for real), and both files
-  now say so inline rather than leaving the next reader to re-derive it.
-  Live-tested with Playwright (General Part article 173, one of the few
-  `has_removed_or_voided_part=True` articles that's a real navigable
-  `norm_unit` row rather than one of the already-documented `md_only`
-  missing articles) — renders cleanly, no exception, both new/old branches
-  correctly fire zero times. `verify_transfer.py`: **VERIFICATION PASSED, 68
-  checks** (one new); `test_transfer_e2e.py` 14/14; `citation_extractor.py`
-  self-tests 84/84 (untouched); all eight other standalone checks
-  byte-identical to the 2026-12-25 baseline; `bandit` 71 medium/4 low (75
-  total), unchanged. No `build_links.py` change, no `corpus.duckdb` rebuild
-  — `link_edge` stays at 10263. Last touched 2026-12-26.** See Log,
-  2026-12-26, for the full trace.
+- **Data currency rotation — current state: picked up the 2026-12-26 entry's
+  own queued lead — swept `app_hierarchy.py` for OTHER features that
+  silently assume `DOC_GENERAL` scope the way `v_qism_void_citation` did,
+  rather than leave the worry unscoped. Catalogued every corpus-wide signal
+  the file touches that's either filtered down to `DOC_GENERAL` directly
+  (`article_amendment` via two blocks both hardcoding `WHERE doc_id =
+  DOC_GENERAL`) or baked into a view's own `WHERE` clause (`v_realization`,
+  `WHERE e.dst_doc_id = -111189`) or consumed with NO doc filter at all on a
+  corpus-wide table (`page_health`'s "Dangling references" block, `link_edge
+  WHERE dst_dangling`) — three distinct shapes, not just a repeat of the
+  one already found. **Measured each one's real in-scope population
+  directly against the live DB rather than reasoning about the SQL alone**:
+  `article_amendment` has 297/612 rows (48.5%) at `doc_id = DOC_GENERAL` — a
+  real, substantial population, nothing like `v_qism_void_citation`'s 0/3.
+  `v_realization` has 6340 live rows, can never show an out-of-scope row by
+  construction (the view's own `WHERE` clause, not an app-level filter).
+  `page_health`'s unscoped dangling-references query is the opposite risk
+  shape — no filter at all on a corpus-wide table means it *could* silently
+  start showing Special Part matches on a page titled "General Part" with no
+  disclosure, the same unstated-scope problem just in the other direction
+  (over-showing instead of under-showing); measured all 24 live dangling
+  edges (7 normative, 17 editorial) sit at `DOC_GENERAL`, 0 at `DOC_SPECIAL`
+  — correct today only because of what the data happens to contain, not
+  because the query itself says so.
+  **Conclusion, concrete and numeric, not just "looked and found nothing"**:
+  `v_qism_void_citation` remains the *only* dormant/misscoped signal
+  anywhere in `app_hierarchy.py` — every other DOC_GENERAL-touching path has
+  either a substantial, non-zero in-scope population today, or is
+  vacuously safe by construction (`v_realization`'s view-baked filter), or
+  is unfiltered but happens to have zero real out-of-scope rows today (the
+  dangling-references block). No code fix needed for either shape found
+  today — both are genuinely healthy — so this closes the 2026-12-26 lead
+  as a real, checked negative result rather than leaving it an open worry.
+  **Shipped three new permanent `verify_transfer.py` guards** (71st–73rd
+  checks) rather than a one-time diagnostic, same precedent as every other
+  measured-zero/measured-healthy finding on this list: (1) `article_amendment`'s
+  `DOC_GENERAL` population stays `> 0` (catches a future corpus update that
+  silently zeroes it out the way `v_qism_void_citation`'s already is); (2)
+  `v_realization`'s live row count stays `> 0` (same reasoning, belt-and-
+  suspenders alongside the view's own structural guarantee); (3) the
+  dangling-references block's real population stays entirely inside
+  `DOC_GENERAL` (catches the *opposite* risk — a future corpus update that
+  introduces a real Special Part dangling match, which this page would
+  currently render with no disclosure it isn't a General Part finding).
+  `verify_transfer.py`: **VERIFICATION PASSED, 73 checks** (three new);
+  `test_transfer_e2e.py` 14/14; `citation_extractor.py` self-tests 84/84
+  (untouched); all eleven standalone Cleanup checks re-run clean, zero new
+  finding beyond the expected placeholder-query count bumps
+  (`check_param_arity.py`/`check_sql_bindings.py` both pass against the
+  three new parameterized queries); `pyflakes verify_transfer.py` clean;
+  `bandit -r .`: 72 medium/4 low (76 total), byte-identical to the
+  2026-12-28 baseline — zero new finding (all three new queries use `?`
+  placeholders, not f-string interpolation). No `build_links.py` change, no
+  `corpus.duckdb` rebuild, no app code touched (both shapes found were
+  already correct, just unguarded) — `link_edge` stays at 10263. Both apps
+  `py_compile`-checked. Fresh container cold start (`git lfs pull` + `pip
+  install -r requirements.txt`), no surprises; `git fetch origin main` +
+  `git log origin/main..HEAD`/`HEAD..origin/main` both empty — HEAD already
+  matched `origin/main` exactly, no git-state recovery needed today (the
+  first clean session-start in several). Last touched 2026-12-29.** See
+  Log, 2026-12-29, for the full trace.
 
-  **Next Data currency rotation**: no residual from this thread — all four
-  evidence-kind grains this corpus carries (`v_realization`,
-  `llc_implementing_act`, `v_realization_struct`, `v_qism_void_citation`)
-  now have a bound check and, where the population supports it, a skew
-  measurement and a UI disclosure. Cross-signal technique tally, updated:
-  fresh value pairing now 14 findings across ~17 pairings (counting today's
-  bound-check-without-skew as a pairing of its own kind); auditing an
-  existing signal's own extraction/join logic still 4; dict/join-key safety
-  still 3; hand-ported-grammar drift still 2. A fresh angle for a future
-  rotation, not yet tried: today's own Special-Part-coverage finding is
-  itself worth a second look from the other direction — has anyone measured
-  how many OTHER already-shipped `app_hierarchy.py` features silently assume
-  `DOC_GENERAL` scope the way this one did, the same "swept every consumer
-  of a signal, found one unreachable by construction" shape as the
-  2026-12-08 `app_hierarchy.py:445` dict-indexing find, just for doc-id
-  scope instead of a dict key.
+  **Next Data currency rotation**: no residual from this thread — the
+  2026-12-26 lead ("has anyone measured how many other `app_hierarchy.py`
+  features silently assume `DOC_GENERAL` scope") is closed for good, with a
+  concrete per-signal population count for every touchpoint, not just a
+  spot-check. Cross-signal technique tally, updated: fresh value pairing now
+  14 findings across ~17 pairings; auditing an existing signal's own
+  extraction/join logic still 4; dict/join-key safety still 3; hand-ported-
+  grammar drift still 2; today's own sweep is its own fifth technique
+  category — "systematically re-measure every consumer of a known-risky
+  scope assumption, not just the one instance already found" — worth
+  naming since it's now paid off twice (2026-12-08's dict-indexing sweep,
+  today's doc-id-scope sweep). A fresh angle for a future rotation, not yet
+  tried: `app_llc.py` has its own single-institution LLC scope (filtered
+  differently from `DOC_GENERAL`, via the LLC norm mapping) — nobody has
+  swept IT the same way for an analogous silently-dormant-or-silently-
+  overscoped signal; today's sweep covered `app_hierarchy.py` only.
+
+  Prior state (2026-12-26, now superseded by the bullet above — kept as a
+  one-line pointer, full detail in that date's Log entry): closed the
+  `v_qism_void_citation` bound-check/disclosure lead (the fourth and last
+  evidence-kind grain to get it), then found while checking whether the fix
+  would ever render that the whole qism-citation UI block has been dormant
+  since 2026-11-05 for a structural reason (all 3 live rows sit in the
+  Special Part, outside `app_hierarchy.py`'s General-Part-only scope) — kept
+  as a correct, forward-compatible no-op; shipped the 68th
+  `verify_transfer.py` guard.
 
   Prior state (2026-12-23, now superseded by the bullet above — kept as a
   one-line pointer, full detail in that date's Log entry): measured that
@@ -1951,17 +1982,27 @@ paragraph here.
   real part-level citation for an article under Part II. See Log.
 
 ### Data currency
-- **New, 2026-12-26.** `app_hierarchy.py`'s qism-citation block was found to
-  have rendered zero live content since 2026-11-05 because its only data
-  source (`v_qism_void_citation`) has only ever pointed at the Special Part
-  (`doc_id -180552`), which the page's `DOC_GENERAL = -111189` scope and
-  `norm_unit` (empty for -180552, already documented 2026-12-15) can never
-  show (see Active threads > Data currency, 2026-12-26). Not fixed today
-  beyond a correct, forward-compatible no-op. Worth a deliberate sweep from
-  the other direction: which OTHER `app_hierarchy.py` features/queries
-  silently key off `DOC_GENERAL` or assume General-Part-only data and could
-  be just as dormant for the same structural reason — not yet scoped,
-  nobody has looked at this systematically.
+- ~~**`app_hierarchy.py`'s qism-citation block was found to have rendered
+  zero live content since 2026-11-05...** worth a deliberate sweep for
+  OTHER features silently keying off `DOC_GENERAL`.~~ **Closed, 2026-12-29**
+  (see Active threads/Log for the full trace): swept every DOC_GENERAL-
+  touching signal in `app_hierarchy.py` (`article_amendment`, `v_realization`,
+  the unscoped dangling-references query) and measured each one's real
+  in-scope population directly — `v_qism_void_citation` is confirmed the
+  *only* dormant/misscoped one (0/3 in scope vs. 297/612 and 6340/6340 for
+  the other two); the dangling-references query, the one unfiltered
+  corpus-wide query in the file, has the opposite risk shape (could
+  over-show Special Part data) but measures 0/24 out-of-scope today. Three
+  new permanent `verify_transfer.py` guards shipped (71st-73rd checks) so a
+  future corpus update that breaks either assumption is caught rather than
+  silently misrendered. `app_llc.py` was NOT swept the same way — flagged as
+  a fresh, unclaimed angle below.
+- **New, 2026-12-29.** `app_llc.py` has its own single-institution LLC
+  scope (filtered via the LLC norm mapping, a different mechanism from
+  `app_hierarchy.py`'s `DOC_GENERAL` constant) — nobody has swept it the
+  same systematic way for an analogous silently-dormant-or-silently-
+  overscoped signal. Not yet scoped; today's sweep covered
+  `app_hierarchy.py` only.
 - ~~**Is `citation_extractor.ORDINALS`' 12-ordinal cap ("birinchi" .. "oʻn
   ikkinchi") complete for every real Civil-Code qism/band reference?**~~
   **Closed, decided yes, 2026-12-04** (see Active threads/Log for the full
@@ -3027,6 +3068,42 @@ paragraph here.
 ---
 
 ## Log
+
+### 2026-12-29 — Data currency rotation: swept `app_hierarchy.py` for other features silently assuming `DOC_GENERAL` scope the way `v_qism_void_citation` did (the 2026-12-26 entry's own queued lead) — found it's the only dormant one, confirmed with per-signal population counts, shipped three new permanent guards (71st-73rd checks)
+
+**Session start**: `git fetch origin main`, then `git log origin/main..HEAD` and `git log HEAD..origin/main` — both empty, `git rev-parse HEAD origin/main` printed the same hash twice (`4a38e3f`). Clean start, no detached-HEAD/unpushed-commit recovery needed today — the first session-start in several without the recurring git-state issue this file has documented since 2026-11-20. Fresh container cold start: `git lfs pull` then `pip install -r requirements.txt`, no surprises. Baseline `python verify_transfer.py`: **VERIFICATION PASSED, 70 checks**.
+
+**Rotation**: Extractor last touched 2026-12-28, Cleanup 2026-12-27, Data currency 2026-12-26 — Data currency is the oldest-touched of the three, so it's next. Read Active threads > Data currency and Backlog > Data currency: both already named the same concrete, unclaimed lead from the 2026-12-26 entry — "has anyone measured how many OTHER already-shipped `app_hierarchy.py` features silently assume `DOC_GENERAL` scope the way [`v_qism_void_citation`] did." Picked it up rather than invent a fresh angle, since it was already scoped and waiting.
+
+**Catalogued every DOC_GENERAL-touching path in `app_hierarchy.py`** by reading the whole file (714 lines) rather than just grepping the constant's name (grepping `DOC_GENERAL` alone only finds the *direct* filters; the view-baked and unfiltered cases needed reading the surrounding code to notice). Found three distinct shapes, not just repeats of the one already fixed:
+
+1. **Direct `WHERE doc_id = DOC_GENERAL` filters** on a corpus-wide table — `page_article`'s "Legislative history" (`v_article_currency`) and "Full amendment history" (`article_amendment` directly) blocks, both filtering the same underlying `article_amendment` table.
+2. **View-baked filters** — `v_realization`'s own `CREATE VIEW` SQL has `WHERE e.dst_doc_id = -111189` built into the view definition itself, not an app-level filter at all; it structurally cannot show an out-of-scope row regardless of what `app_hierarchy.py` does with it.
+3. **No filter at all** on a corpus-wide table — `page_health`'s "Dangling references" block (`link_edge WHERE dst_dangling`) has no `doc_id` predicate anywhere, the one query in the file with this shape. This is the OPPOSITE risk direction from `v_qism_void_citation`: instead of a scope filter hiding real in-scope data, an absent filter could silently *show* out-of-scope (Special Part) data on a page titled "General Part" with no disclosure that it isn't a General Part finding — the same unstated-scope problem, just overclaiming instead of underclaiming.
+
+`v_realization_struct` (the chapter/section-level realization block) and `okoz_assignment` were also checked and ruled out as not applicable to this risk at all: `v_realization_struct` is never filtered to `DOC_GENERAL` directly — it's queried with a `node_id = ANY(?)` list that's always derived by walking UP from the CURRENT article's own `struct_node_id`, so it can only ever be passed General-Part node ids by construction, regardless of what the view itself contains (confirmed `v_realization_struct`'s underlying `struct_node` rows span both parts — General Part 139, Special Part 86, NULL 148 — but the app-level query can never reach the Special-Part ones). `okoz_assignment` was confirmed 100% in-scope already (`SELECT DISTINCT s.doc_id FROM okoz_assignment a JOIN struct_node s ON s.node_id=a.struct_node_id` → only `-111189`/`NULL`), so no risk there either.
+
+**Measured each of the three live candidates' real population directly against `corpus.duckdb`, not by reasoning about the SQL alone** (the same discipline the original `v_qism_void_citation` finding used — that bug was found by checking whether the fix would ever render, not by reading the query):
+- `article_amendment`: `SELECT doc_id, count(*) FROM article_amendment GROUP BY 1` → **-180552: 315, -111189: 297**. 297/612 (48.5%) in `DOC_GENERAL` scope — a real, substantial population, nothing like `v_qism_void_citation`'s 0/3.
+- `v_realization`: `SELECT count(*) FROM v_realization` → **6340** live rows. Can never be anything but 100% in-scope by construction (the view's own `WHERE`), but confirmed non-zero too — not a vacuous "safe because empty" case.
+- Dangling references: `SELECT dst_doc_id, evidence_kind, count(*) FROM link_edge WHERE dst_dangling GROUP BY 1,2` → **all 24 rows (7 normative, 17 editorial) at dst_doc_id = -111189; zero at -180552**. Also confirmed zero NULL `dst_doc_id` among them (so an `<> DOC_GENERAL` guard wouldn't silently miss a NULL case via SQL's three-valued logic).
+
+**Conclusion: `v_qism_void_citation` remains the only dormant or misscoped signal anywhere in this file.** `article_amendment` and `v_realization` both have substantial, healthy in-scope populations (not dormant); the dangling-references block, structurally the riskiest shape (no filter at all), happens to have zero real out-of-scope rows today, which is a fact about the current data, not a guarantee the query itself makes. This closes the 2026-12-26 lead as a genuine, checked negative result with concrete per-signal numbers, not a repeat of "I looked and it seemed fine."
+
+**Shipped three new permanent `verify_transfer.py` guards** (71st–73rd checks), same precedent as every other measured-healthy/measured-zero finding on this list — a negative result this session's own budget spent real effort confirming shouldn't silently erode the next time the corpus is rebuilt:
+1. `article_amendment`'s `DOC_GENERAL`-scope count stays `> 0` — catches a future rebuild silently zeroing it out, the exact shape that made `v_qism_void_citation` dormant without anyone noticing for 7 weeks (2026-11-05 to 2026-12-26).
+2. `v_realization`'s live row count stays `> 0` — belt-and-suspenders alongside the view's own structural guarantee, in case a future schema change ever loosens that `WHERE` clause.
+3. `link_edge`'s dangling-edge population stays entirely at `dst_doc_id = DOC_GENERAL` (`WHERE dst_dangling AND dst_doc_id <> ?`, parameterized, `== 0`) — catches the *opposite* risk: a future corpus update introducing a real Special Part dangling match, which `page_health` would currently render with zero disclosure that it isn't a General Part finding.
+
+All three queries use `?` placeholders bound to `citation_extractor.DOC_GENERAL` (imported as `cx_` in `verify_transfer.py`, the same canonical constant `app_hierarchy.py` itself defines as `DOC_GENERAL = -111189`) — no f-string interpolation, no new value to hardcode and verify.
+
+**No code fix needed anywhere** — all three shapes found are genuinely healthy today; this was a pure measurement-plus-guard session, not a bug fix. No `build_links.py`/`build_corpus_db.py`/`build_okoz.py`/`build_llc.py` change, no `corpus.duckdb` rebuild, no `app_hierarchy.py`/`app_llc.py` change (neither app's schema or queries changed, so no deeper sanity pass was needed beyond a `py_compile` check) — `link_edge` stays at 10263.
+
+**Full verification**: `python verify_transfer.py`: **VERIFICATION PASSED, 73 checks** (three new — went from 70 check() calls in the file to 74 raw calls, but one of the three new ones, `v_realization`'s row-count check, has no parameter and doesn't move `check_param_arity.py`'s denominator the same way the other two do). `test_transfer_e2e.py`: **14/14**. `citation_extractor.py` self-tests: **84/84** (untouched). All eleven standalone Cleanup checks re-run with no new finding and no regression from the 2026-12-28 baseline: `check_fstring_interp.py` **70 calls, 0 new** (none of today's three new queries use f-string interpolation); `check_param_arity.py`/`check_sql_bindings.py` both re-run clean against the two new placeholder-bound queries; `check_code_clones.py`/`check_regex_clones.py`/`check_constant_literals.py`/`check_dead_columns.py`/`check_dead_views.py`/`check_degenerate_raw_columns.py`/`check_enum_completeness.py`/`check_okoz_sphere_coverage.py` all re-run clean. `pyflakes verify_transfer.py`: clean. `bandit -r .`: **72 medium/4 low (76 total)**, byte-identical to the 2026-12-28 baseline — zero new finding, as expected for parameterized-only additions. Both Streamlit apps `py_compile`-checked clean.
+
+**Filed to Backlog**: the matching 2026-12-26 item is now closed (struck through, with today's resolution summarized inline); a fresh, concretely-scoped angle captured for next time — `app_llc.py` has its own single-institution LLC scope (a different mechanism from `app_hierarchy.py`'s `DOC_GENERAL` constant, built on the LLC norm mapping instead), and nobody has swept IT the same systematic way yet. Today's sweep covered `app_hierarchy.py` only.
+
+See Active threads for the full current-state writeup and the "Next Data currency rotation" pointer for tomorrow.
 
 ### 2026-12-28 — Extractor rotation: checked the 2026-12-25 entry's own queued angle — whether `_blank_naming_parens()`'s space-fill, which fixed a spurious-ANCHOR bug twice, has an analogous missing-STOP gap for `RE_QONUN_SELF`/`RE_STOP_QONUN_BARE` — measured 0/19,553 (row, field) pairs affected via a real `extract()`-output diff, shipped as a permanent guard (70th check); also recovered 2 unpushed commits left on a detached HEAD from the prior session (the git issue's 3rd occurrence on this list)
 

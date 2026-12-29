@@ -2053,6 +2053,66 @@ def main() -> int:
             "qism-specific void citations are normative (the citing act's "
             "own text), not only LexUZ's editorial cross-reference apparatus")
 
+        # Full app_hierarchy.py DOC_GENERAL-scope sweep, 2026-12-29 (Data
+        # currency rotation): the 2026-12-26 entry's own queued lead --
+        # "has anyone measured how many OTHER app_hierarchy.py features
+        # silently assume DOC_GENERAL scope the way v_qism_void_citation
+        # did." Swept every corpus-wide signal the file filters down to
+        # DOC_GENERAL (directly, or by consuming it unfiltered and relying
+        # on the real data happening to sit inside scope) and measured each
+        # one's real in-scope population directly against the live DB
+        # rather than reasoning about the SQL alone. Two shapes found, both
+        # healthy today but neither previously guarded:
+        # (1) article_amendment (page_article's "Legislative history"/"Full
+        #     amendment history" blocks, both filtered `WHERE doc_id =
+        #     DOC_GENERAL`): 297/612 rows (48.5%) are in-scope -- a real,
+        #     substantial population, not dormant like qism_void_citation's
+        #     0/3. v_realization (the realization pyramid) is filtered to
+        #     DOC_GENERAL inside the VIEW definition itself (`WHERE
+        #     e.dst_doc_id = -111189`), so it can never show out-of-scope
+        #     rows by construction -- 6340 live rows, also not dormant.
+        # (2) page_health's "Dangling references" block is the one query in
+        #     this file with NO doc_id filter at all on a corpus-wide table
+        #     (`link_edge WHERE dst_dangling`) -- the opposite risk
+        #     direction from (1): if a future corpus update ever produced a
+        #     dangling match against the Special Part (dst_doc_id=
+        #     DOC_SPECIAL), this "General Part" page would silently start
+        #     showing it with no disclosure that it isn't a General Part
+        #     finding -- the same unstated-scope shape as the already-fixed
+        #     bug, just misrendering the other way (showing out-of-scope
+        #     data) instead of hiding in-scope data. Measured: all 24 live
+        #     dangling edges (7 normative, 17 editorial) sit at
+        #     DOC_GENERAL; 0 at DOC_SPECIAL. Correct today only because of
+        #     what the data happens to contain, not because the query says
+        #     so. No code fix needed for either shape -- both are genuinely
+        #     healthy, not dormant/misscoped -- so this ships as a pure
+        #     measurement + permanent guard, the same precedent as the
+        #     2026-12-21/-24 modda/boʻlim negative results.
+        amend_general = con.execute(
+            "SELECT count(*) FROM article_amendment WHERE doc_id = ?",
+            [cx_.DOC_GENERAL]).fetchone()[0]
+        check(amend_general > 0,
+              "article_amendment has a real, non-dormant General Part "
+              "population", f"{amend_general} rows")
+        v_realization_total = con.execute(
+            "SELECT count(*) FROM v_realization").fetchone()[0]
+        check(v_realization_total > 0,
+              "v_realization has a real, non-dormant population",
+              f"{v_realization_total} rows")
+        dangling_offscope = con.execute("""
+            SELECT count(*) FROM link_edge WHERE dst_dangling AND dst_doc_id <> ?
+        """, [cx_.DOC_GENERAL]).fetchone()[0]
+        check(dangling_offscope == 0,
+              "page_health's unscoped 'Dangling references' query has no "
+              "out-of-General-Part match to silently misrender as a "
+              "General Part finding",
+              f"{dangling_offscope} dangling edge(s) outside DOC_GENERAL")
+        log(f"  [INFO] app_hierarchy.py DOC_GENERAL-scope sweep: "
+            f"article_amendment {amend_general}/612 in-scope, "
+            f"v_realization {v_realization_total} live rows, "
+            "dangling edges 0 out-of-scope (of 24 total) -- "
+            "v_qism_void_citation remains the only dormant signal found")
+
     # ---------------------------------------------------------------- report
     log("\nreconciliation detail (articles needing a human decision):")
     for kind, key, detail in con.execute("""
