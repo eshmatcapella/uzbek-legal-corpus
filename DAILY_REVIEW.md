@@ -185,395 +185,6 @@ paragraph here.
   unconditionally in the first place) — but not yet actually measured for
   this specific missing-stop direction, so flagged rather than assumed.
 
-  Prior state (2026-12-25, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): checked whether
-  `RE_ANCHOR_SELF` and `RE_ANCHOR_FK` have the same naming-paren spurious-
-  anchor exposure `RE_ANCHOR_CC` has now had fixed twice (2026-11-18
-  deb-syntax, 2026-12-22 dash-syntax) — both measure zero, for two
-  independent reasons (a structural one for `RE_ANCHOR_SELF`, a syntactic
-  lookahead one for `RE_ANCHOR_FK`); shipped as the 66th/67th
-  `verify_transfer.py` guards. No extraction change, `link_edge` stays at
-  10263.
-
-  Prior state (2026-12-22, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): catalogued every
-  way a document self-defines an alias for the Civil Code specifically,
-  confirming only 2 tokens (FK, the self-repeat) are ever defined; found and
-  fixed a second, independent naming-paren bug via the dash idiom (doc
-  -6072951), shipped as the 65th check. `link_edge` 10264→10263 (-1).
-
-  Prior state (2026-12-20, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): fixed
-  `alias_docs`' own dash-idiom FK-alias detection gap (2 docs, `link_edge`
-  10197→10264/+67), shipped as the 62nd `verify_transfer.py` guard.
-
-  Prior state (2026-12-17, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): audited
-  `RE_STOP`'s five BARE case-insensitive words (nizom/konstitutsiya/
-  buyrugʻi/buyrugi/reglament) the same remove-and-diff way — 10 (row,
-  field) pairs changed total (nizom 4, konstitutsiya 6, the other three
-  0), every one hand-verified as already-correct, 0 fixes, shipped as a
-  permanent guard (59th check).
-
-  Prior state (2026-12-14, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): generalized
-  gold_id 87's quote-opened finding to bare "Qonun"'s OTHER sentence-
-  initial-capitalization trigger (a plain period, not just a quote mark) —
-  split it into `RE_STOP_QONUN_BARE`, gated on "ushbu/mazkur/shu" /
-  "toʻgʻrisida(gi)" / direct attachment, same architecture as
-  `RE_STOP_KODEKSNING`. Measured corpus-wide: exactly 3 (row, field) pairs
-  change (gold_id 87 itself, +row 29750, +row 40079), zero regressions.
-  `gold_id` 87: `known_gap` → `correct`. Also fixed a second staleness bug
-  found while re-running `measure_extractor_recall.py` as the first post-fix
-  step: its own `cutoff` computation hand-enumerated the stop regexes and
-  had drifted out of sync with the new `RE_STOP_QONUN_BARE` gate (26 false
-  "real misses" until fixed). `score_gold.py`: 934/934, 0 drift, precision
-  99.8%/recall 99.2%. `link_edge` 10186→10197 (+11). `verify_transfer.py`:
-  56 checks; `citation_extractor.py` self-tests 79→83.
-
-  Prior state (2026-12-11, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): picked up
-  `gold_id` 87's "4 unverified candidates" follow-up and found it had
-  already been closed 2026-12-06 — just never mirrored into the gold
-  record's own `notes` field; independently reconfirmed the closure with a
-  stronger, extract()-output-diff method and shipped a permanent
-  `verify_transfer.py` guard (55th check). Full original text below.
-
-  Prior state (2026-12-09 and earlier, further back — full detail in each
-  date's own Log entry), kept verbatim as the historical record: picked up
-  the 2026-12-09 entry's own "Next" pointer — `gold_id` 87's 4 "plausible
-  candidates... UNVERIFIED" rows
-  (6888, 11799, 27079, 41274), left for "a dedicated hand check in a future
-  Extractor rotation rather than guessing" since 2026-12-03. **Found partway
-  through: this exact hand check already happened 2026-12-06** (Extractor
-  rotation, 2 days after the note was written — see Backlog, "A quoted
-  inserted sentence's own first word..."), re-measuring the true count at 6
-  anchor windows (not 9) and hand-reading all 5 non-87 windows, 0/5 repeat
-  the shape. That session correctly updated this file's own prose but never
-  touched `gold_id` 87's own `notes` field in `gold_citations.json`, which
-  sat reading "UNVERIFIED" for 5 more days — the same stale-bookkeeping
-  class as the 2026-11-15 "paragrifi" fix, just on a data file instead of a
-  markdown paragraph, and the reason this rotation picked the same "closed"
-  item back up as if it were still open. Rather than trust the drifted note
-  OR just redo the same hand-read, independently reconfirmed the finding
-  with a stronger, `extract()`-output-level method: a real corpus-wide
-  before/after diff of `extract()`'s own output, blanking the trigger text
-  itself (same length-preserving space-fill `_blank_naming_parens`/
-  `RE_LEADING_PUB_PAREN` already use) rather than hand-tracing or
-  reimplementing the scan loop (the same hand-port-drift risk
-  `check_regex_clones.py` exists to catch, just for a loop instead of a
-  regex). **Of 38 (row, field) pairs corpus-wide containing the literal
-  quote-opened capitalized-"Qonun" shape at all, blanking it changes
-  `extract()`'s output for exactly ONE: row 38279 — the already-documented
-  `gold_id` 87 itself (386 stays, 497/504/565 recovered)** — exactly matching
-  2026-12-06's own hand-read conclusion, now on a second, independent, more
-  rigorous method. True corpus-wide scope for this known_gap is confirmed at
-  exactly 1 row / 3 citations (497, 504, 565). **Decision: not fixed** —
-  confirmed single-occurrence scope, same precedent as `gold_id` 370/863 —
-  but shipped what 2026-12-06 did not: a permanent `verify_transfer.py` AC7
-  guard (55th check), so a FUTURE corpus update introducing a second real
-  instance can't go unnoticed the way this record's own `notes` field just
-  did for 5 days. Fixed `gold_id` 87's `notes` drift in place (append-only,
-  same convention as `gold_id` 295's "Corrected" prefix). `score_gold.py`:
-  **934/934 scored, 0 drift**, precision 3711/3719 (99.8%), recall 3711/3743
-  (99.1%) — unchanged, as expected for a pure measurement/guard/bookkeeping
-  fix, no extraction change. `verify_transfer.py`: **VERIFICATION PASSED**,
-  55 checks (one new); `test_transfer_e2e.py` 14/14; all nine Cleanup
-  static-analysis checks re-run clean (`check_fstring_interp.py` 61→62
-  calls, `0 new finding` — the new guard's own candidate-row query reuses
-  the identical `{raw}`-only f-string shape the alias-flags guard just above
-  it already uses, a verified-constant interpolation, not a new risk). No
-  `build_links.py` change, no `corpus.duckdb` rebuild — only
-  `verify_transfer.py` and `gold_citations.json`'s own note changed. Fresh
-  container this session (git-lfs pointer stubs + no pip packages installed)
-  — cold start followed this file's own documented procedure (`git lfs pull`
-  then `pip install -r requirements.txt`) with no surprises. Last touched
-  2026-12-11.** See Log, 2026-12-11, for the full trace.
-
-  Prior state (2026-12-09, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): followed the
-  2026-12-06 entry's own fresh-angle pointer ("worth checking whether any
-  OTHER kind of per-document self-defined alias ... hides a similar gap for
-  a different RE_STOP alternative, not just RE_STOP_ABBR's short-code blind
-  spot") to its logical conclusion. Generalized past the "bundan buyon matnda" lead-in the 12-06
-  catalog assumed (measured 4 more real lead-in spellings: "bundan keyin(gi)",
-  "bundan boʻyon", "bundan buyonmatida" — a typo concatenation) and past
-  K-ending tokens specifically: catalogued EVERY self-naming "(<TOKEN> deb
-  yuritiladi)" alias corpus-wide, excluding "FK" itself and the Code's own
-  bare "kodeks*" self-reference, then ran the real extractor-driven check
-  (same candidate-row filter and per-field `extract()` calls `build_links.py`
-  uses, not a synthetic re-implementation) for whether ANY cataloged alias —
-  not just MK/SK/OK/GK — sits directly before a citation attributed to the
-  Civil Code. **10,348 candidate rows, 781 rows define a qualifying alias,
-  722 distinct tokens cataloged beyond MK/SK/OK/GK/FK, 0 flagged** — the
-  2026-12-06 fix was already complete; this generalizes the *proof* of that
-  from "4 confirmed codes" to "every self-naming alias in the corpus," not
-  just a re-check of the same 4. Shipped as a permanent `verify_transfer.py`
-  AC7 guard (53rd check) rather than leaving the negative result a one-time
-  diagnostic, mirroring the `void_qism`/`by_date_title` precedent for a
-  measured-zero finding. `check_regex_clones.py` gains 3 new pairs from the
-  two new regexes (`re_alias_def_`↔`RE_NAMING_PAREN` 0.731,
-  `pat`↔`RE_SHORT_OTHER_CODE`/`RE_STOP_ABBR` 0.733/0.714) — expected and
-  documented inline, same precedent as the already-known 0.689
-  RE_STOP_ABBR↔RE_SHORT_OTHER_CODE pair, not a drift risk.
-
-  **Also drew a fresh uniform gold batch** (seed 20261209, `build_gold_sample.py`
-  — the signature-stratified novel sampler's own widened pool is still
-  exhausted at 0/0, no corpus update has reopened it), same regression-check
-  role as batches 21-23. 40 drawn, 12/40 exact (row_id, field, anchor_start)
-  duplicates of existing gold records dropped, 28 genuinely new. Hand-read
-  all 28 against the raw text before merging (including a full-window check
-  on the one multi-citation case, row 29750, which directly exercises the
-  12-06 FK-vs-MK/SK/OK/GK boundary this session's own guard also covers):
-  **28/28 correct, 0 new known_gap** — a fully clean regression batch,
-  confirming extractor stability. Merged as gold_id 910-937; gold set
-  906→934, `score_gold.py`: **934/934 scored, 0 drift**, precision
-  3659/3667→3711/3719 (99.8%), recall 3659/3691→3711/3743 (99.1%). **Also
-  fixed a small pre-existing bookkeeping gap found while merging**: batch 23
-  (gold_id 885-909, built 2026-12-06) had been merged into `records` but its
-  own `_meta.batches` entry was never added — the same `_meta.batches`-drift
-  class the 2026-11-24 entry already found and fixed once before, just a
-  different instance of it slipping through again; added the missing entry
-  alongside today's own.
-
-  `measure_extractor_recall.py` baseline re-run first, as always: 0 real
-  misses (article/chapter/qism attachment), unchanged from 2026-12-06.
-  `verify_transfer.py`: VERIFICATION PASSED, 53 checks (one new);
-  `test_transfer_e2e.py` 14/14; all nine repeatable static-analysis checks
-  re-run with no new finding beyond the 3 expected regex-clone pairs noted
-  above. No `corpus.duckdb` rebuild — today found no extractor bug, so only
-  `gold_citations.json` and `verify_transfer.py` changed. Last touched
-  2026-12-09.** See Log, 2026-12-09, for the full trace.
-
-  Prior state (2026-12-06, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): closed the
-  `gold_id` 87 quoted-"Qonun" follow-up (0/5 candidates repeat it; true
-  corpus-wide count re-measured at 6, not 9); drew gold batch 23 and found a
-  real bug — RE_STOP_ABBR's 2-letter other-code blind spot (MK/SK/OK/GK),
-  misattributing 15 citations across 4 rows — fixed as a local per-clause
-  skip (`RE_SHORT_OTHER_CODE`), not a window-wide break; `link_edge`
-  10200→10186 (net -14).
-
-  Prior state (2026-12-03, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): drew uniform gold batch 23 (seed
-  20261203, gold_id 885-924, not yet merged — see this bullet's own "Next"
-  pointer) as the day's starting point, per the prior rotation's own
-  guidance. Hand-reading it surfaced something much bigger than a routine
-  batch: `gold_id` 0 (row 42229) showed a Civil Code citation list silently
-  falling back to a bare `act` citation for no apparent reason, and tracing
-  it found `citation_extractor.py`'s `extract()` had carried a flat
-  `WINDOW=260` character cap on its own main `RE_CLAUSE.finditer(window)`
-  scan since the module's introduction — a SEPARATE, more fundamental bug
-  than the already-fixed 2026-11-12 qism-tail-truncation issue (that one
-  re-sliced an already-matched citation's own 60-char tail; this one bounds
-  whether `RE_CLAUSE` ever reaches a later clause AT ALL, regardless of
-  `hard_limit`, the next-anchor/end-of-text boundary that was already the
-  correct stopping point). A single stray note in the Backlog (2026-09-04,
-  under the now-fixed qism-tail item: "an unrelated pre-existing truncation
-  limit not worth widening for one row") had flagged this exact cap three
-  months ago and been dropped on a 1-row measurement — never re-measured at
-  the scale this session found.
-
-  **Measured corpus-wide before touching anything**: monkey-patched
-  `citation_extractor.WINDOW` from an external script (no file edit needed
-  to probe it) and diffed every candidate row/field's `extract()` output
-  under `WINDOW=260` vs. unbounded (bound only by `hard_limit`): **103
-  (row, field) pairs change, +674 citations, -73 (all a superseded `act`
-  fallback, not a real loss)**. Hand-verified a stratified sample spanning
-  the full size range (+284 down to +1) against the raw text before
-  concluding it was safe to ship: the single largest case, row 11778
-  (+284!), is NOT a runaway false-positive drift into unrelated text as its
-  size alone might suggest — it is one genuinely continuous, 283-article
-  Civil Code terminology-harmonization amendment (a single "qonun
-  hujjatlari"→"qonunchilik" substitution repeated across nearly every
-  article), correctly bounded by `hard_limit` at the true end of the
-  document (its only other anchor is ~10,500 chars away); every article
-  number recomputed for it falls inside [1, 1194], none drift into a
-  different code. Several more (row 45007 +18, row 46795 +43, row 46925
-  +22, row 46668 +9, row 46663 +7, ...) are the Civil Code's own long
-  "LexUZ sharhi" cross-reference commentary — a single uninterrupted
-  comma/dash-range list of real CC articles that simply runs past 260
-  chars before the NEXT anchor, with no different-act mention anywhere in
-  between (`_is_stop()`'s existing gap-check, unchanged by this fix, still
-  correctly gates every genuine different-act transition — it was never
-  the thing providing safety here; the flat 260 cap added none beyond it).
-
-  **Shipped**: `citation_extractor.py`'s scan `limit` is now just
-  `hard_limit` — the `WINDOW` constant, now referenced nowhere in this
-  module, was deleted outright rather than left as dead code. Four other
-  scripts (`gold_sampling.py`, `score_gold.py`, `measure_extractor_recall.py`,
-  `build_gold_sample_novel.py`) each independently hand-ported this exact
-  `min(a_end + cx.WINDOW, hard_limit)` formula for their own window/
-  signature bounding — the identical hand-port-drift risk
-  `check_regex_clones.py` watches for regexes, just for a numeric formula
-  instead; updated all four in lockstep (three to drop the `WINDOW` term
-  entirely, matching the real scan; `build_gold_sample_novel.py`'s
-  signature-span use is a deliberately DIFFERENT, flat, non-`hard_limit`-
-  bounded span by design — given a new `SIGNATURE_SPAN = 260` local
-  constant instead, fixed at the old value so no existing novel-signature
-  history in `gold_citations.json` retroactively reclassifies). `link_edge`:
-  9642 → 10200 edges (**+558**); General Part coverage 372/386 → 383/386
-  cited, 285 → 319 with a realizing act below the Code; `llc_implementing_act`
-  tier-3 `cites_cc_foundation` 64 → 75 acts.
-
-  **A second, real false-positive class surfaced while hand-verifying the
-  674 additions**, not a regression this fix introduced but one it exposed
-  by reaching text the old 260-char cap had always hidden: a bare (no
-  genitive suffix) "`<N>`-modda." immediately before a sentence-ending
-  period is the CITING document's own next top-level amending-instruction
-  heading ("5-modda. Oʻzbekiston Respublikasining ... Qonuniga ..." =
-  "Article 5 [of this decree]. [Amendments to a DIFFERENT law follow]"),
-  not a Civil Code citation — the exact same shape the pre-existing `gold_id`
-  597 known_gap had already documented at a measured 1-occurrence scope
-  back on 2026-10-27 (deferred then as "too noisy to stop on unconditionally
-  alone"). Measured precisely this time (of 95 corpus-wide bare-suffix
-  `modda` matches, 48 sit directly before a period): 46 are genuine
-  own-document headings, confirmed every one by hand (46/46 immediately
-  introduce a dated "qabul qilingan" act or "Ushbu/Mazkur Qonun"); 2
-  (`gold_id` 569/570, row 4761) are NOT headings despite the identical
-  bare+period shape — a 179KB tabular registry document (`doc_type`=
-  `decree`) writes each row as "`<act name>` `<agency>` `<SERIAL NUMBER>`.
-  `<N>`-modda. `<title>`", where the period belongs to the row's own serial
-  number, not a finished sentence, and "`<N>`-modda." genuinely names the
-  real provision that row is about — caught by checking what PRECEDES the
-  match (a bare digit-run + period = a registry row's own serial; anything
-  else = a real heading) rather than trusting the bare+period shape alone;
-  1 more (row 53690) is a real citation LexUZ simply wrote without the
-  expected "-si" suffix, indistinguishable from a heading by either signal
-  — accepted as a measured, single-occurrence regression (same precedent as
-  every other 1-occurrence item here) rather than built around. Shipped as
-  a new public `citation_extractor.is_own_heading(text, modda_start,
-  modda_end)` (same public-helper-not-a-second-copy precedent as `is_stop()`/
-  `scan_anchors()`), called from `extract()`'s own modda branch and
-  mirrored in `measure_extractor_recall.py`'s naive detector (without the
-  mirror, the 46 suppressed headings would report as false "real misses").
-  Net `link_edge` effect folded into the +558 above (re-measured after
-  each refinement, not stacked blindly). This closes `gold_id` 597's
-  known_gap for real (`verdict` `known_gap` → `correct`) and opens exactly
-  one new one at `gold_id` 87 (row 38279): recovering article 386 there
-  exposed `RE_STOP`'s existing bare-capitalized-"Qonun" heuristic
-  false-triggering on a QUOTED sentence's own first word (capitalized by
-  sentence-initial position, not because a specific law is named),
-  dropping 3 further real citations (497/504/565) in the same enumerated
-  list — see Backlog, Extractor recall/precision, for the full measurement;
-  not fixed today (1 hand-verified occurrence, 4 more unverified
-  candidates), and cross-referenced into the pre-existing `RE_STOP`
-  break-vs-continue backlog item, which predicted exactly this shape.
-
-  **Reconciled `gold_citations.json` against both fixes together** (not
-  just the window-cap diff — a second full before/after pass per gold
-  record's own exact anchor bucket, comparing against the TRUE original
-  extractor via a git-checked-out copy, was needed to catch effects the
-  heading-fix had on text already reachable before today, like `gold_id`
-  597/569/570/87 above, that the window-only diff couldn't see): regenerated
-  the stored `window` text for all 468 records whose own anchor-to-next-
-  anchor span grew (mechanical, no `expected` change), and hand-verified a
-  real `expected` correction for the 24 records whose own specific
-  anchor bucket gained or lost a citation (`gold_id` 2, 23, 26, 87, 89, 97,
-  110, 117, 191, 239, 348, 405, 483, 597, 613, 620, 630, 688, 705, 785,
-  829, 837, 874, 881 — each dated and explained inline in its own `notes`).
-  `score_gold.py`: **0 drift (881/881 scored)**, precision 3612/3620
-  (99.8%), recall 3612/3644 (99.1%) — up from the pre-fix session's
-  3495/3504 (99.7%) / 3495/3524 (99.2%) on the smaller, pre-fix-reachable
-  scope. Remaining mismatches are exactly the pre-existing documented
-  known_gap cluster (`gold_id` 194/195/196/295/379/451/623, `gold_id` 370,
-  `gold_id` 863) plus the one newly-opened `gold_id` 87 above — zero
-  unexplained noise. `verify_transfer.py`: **VERIFICATION PASSED**, 79/79
-  self-tests; `test_transfer_e2e.py` 14/14; all 8 Cleanup checks clean;
-  both apps' own `link_edge`/`v_realization`/`v_llc_realization` queries
-  smoke-tested directly against the rebuilt `corpus.duckdb` (no schema
-  change, so no app code touched). Batch 23 itself was NOT merged as a
-  gold batch today — superseded by the investigation it triggered; see
-  this bullet's own "Next" pointer. Last touched 2026-12-03.** See Log,
-  2026-12-03, for the full trace.
-
-  Prior state (2026-11-30, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): re-ran
-  `measure_extractor_recall.py` (the corpus-wide naive-detector
-  recall safety net) as a baseline check and found it was NOT actually
-  clean — "real misses: 20" (article) + "real misses: 6" (chapter), a
-  nonzero count that had apparently sat unexplained and unchanged since at
-  least 2026-11-23 (the last session to print its exact number, while
-  reasoning about something else entirely, and move on without asking why
-  it wasn't 0). Root-caused all 26: not real extractor bugs, but the
-  measurement script itself going stale in two compounding ways relative
-  to `citation_extractor.extract()`'s real internal `_is_stop()` gate. (1)
-  `check_recall()`'s own `cutoff` computation only checked
-  `RE_STOP`/`RE_STOP_ABBR` by hand, never `RE_STOP_KODEKSNING` (gated by
-  `RE_ACT_QUALIFIER` and `doc_type`) — so for every `doc_type='code'` row
-  (21/26 cases) where "mazkur/ushbu Kodeksning N" is the CITING code's own
-  self-reference, genuinely naming a DIFFERENT code than the "Fuqarolik
-  kodeksi" named earlier in the same LexUZ commentary chain (confirmed by
-  hand on rows 7299/21872: "mazkur Kodeksning 65 — 70-moddalari, ...
-  Fuqarolik kodeksining 129 — 131, 134, 138-moddalari" cites TWO different
-  codes' articles side by side in one sentence, not one list), the naive
-  checker kept counting straight through a gap the real extractor already
-  correctly stops at — these were never missed at all; `link_edge` already
-  has the correct citations and nothing else. (2) `check_recall()` never
-  passed `doc_type` to its own `cx.extract()` call (`build_links.py` always
-  does), silently defaulting to the conservative `doc_type=None` behavior
-  regardless of the row's real type — so for the remaining `doc_type='law'`/
-  `'constitution'` rows (rows 11208, 19636, 41405), the real pipeline
-  already correctly recovers the citation (confirmed against `link_edge`
-  directly) but the naive checker's own differently-configured `extract()`
-  call didn't, and flagged an already-correct recovery as a miss. Net: **0
-  live bugs, 100% measurement-tooling artifact** — `corpus.duckdb`,
-  `build_links.py` and `link_edge` (9642 edges, unchanged) were never
-  wrong.
-  **Fixed properly, not patched over**: extracted `extract()`'s private
-  nested `_is_stop(s)` closure into a new public `citation_extractor.is_stop(gap,
-  doc_type)` (same `scan_anchors()` precedent — a single source of truth
-  instead of a second independently-reimplemented copy that can drift
-  again), with `extract()`'s own closure now just delegating to it
-  (behavior-identical: 79/79 self-tests still pass, `verify_transfer.py`
-  still shows 9642 edges). Rewired `measure_extractor_recall.py` to (a)
-  thread the row's real `doc_type` through to both `cx.extract()` calls
-  and (b) compute its `cutoff` by finding each of the three stop regexes'
-  own first match and asking `cx.is_stop()` itself whether it's live,
-  rather than re-deriving the gate condition a second time. Re-ran: **real
-  misses 20→0 (article), 6→0 (chapter)** — `naive_total` dropped 2677→2655
-  / 278→273 (exactly the wrong-code naive hits no longer miscounted),
-  `extracted_total` rose 8598→8600 / 310→311 (exactly the 2 article + 1
-  chapter genuine recoveries from passing `doc_type` correctly), zero
-  change to `windows_by_anchor`'s anchor-kind composition beyond those same
-  rows. `verify_transfer.py`: VERIFICATION PASSED, 79/79 self-tests, 9642
-  edges (byte-identical to this morning's baseline) — confirms the fix
-  touched only measurement tooling, not the real pipeline. `git status`:
-  only `citation_extractor.py` + `measure_extractor_recall.py` changed;
-  `corpus.duckdb`/`build_links.py` untouched. Last touched 2026-11-30.**
-  See Log, 2026-11-30, for the full row-by-row trace.
-
-  Prior state (2026-11-27, now superseded by the bullet above — full
-  detail in that date's Log entry): ran uniform gold batch 22 (gold_id
-  845-884), 39/40 correct, 1 new known_gap (`gold_id` 863, the "hamda"
-  second-qism gap) — gold set 841→881, precision 99.73%→99.7%, recall
-  99.18%→99.2%.
-
-  **Next Extractor rotation**: the 2026-12-06 fresh angle (self-defined
-  alias blind spots beyond MK/SK/OK/GK) is closed for good (2026-12-09), and
-  `gold_id` 87's own open verification question is now doubly closed and
-  guarded (2026-12-11, see the current-state bullet above — its own `notes`
-  field drift is exactly the kind of thing worth spot-checking against this
-  file's own prose before trusting either one alone next time a "remaining
-  open item" list is compiled). Run `measure_extractor_recall.py` first as
-  always. 2 known_gap items remain open at their own documented
-  single-occurrence scope: `gold_id` 370 ("moddsi" typo), `gold_id` 863 (the
-  `hamda`-second-qism gap) — neither crosses the project's own fix-vs-defer
-  threshold yet. The uniform gold sampler can be redrawn with a fresh
-  `--seed` again (934 records now, up from 906; several clean batches in a
-  row — 2026-11-27 excepted — suggests common shapes are well-covered, but a
-  uniform draw is cheap insurance against a regression in them); the novel
-  sampler is still genuinely empty (0/0) and won't move without a real
-  corpus update. A fresh angle not yet tried, still open: every
-  `RE_STOP`-shaped different-act-naming check so far has been found by
-  hand-reading a gold batch or by generalizing a found bug (short codes,
-  then self-naming aliases generally) — nothing has yet done the INVERSE
-  sweep, cataloguing every distinct word/phrase that actually precedes a
-  dropped (not misattributed) citation across every known_gap and
-  already-fixed bug on this list, to see whether they share a common shape
-  `RE_STOP` itself could generalize from, the way `RE_SHORT_OTHER_CODE`
-  generalized from one found instance to four.
-
 - **Data currency rotation — current state: picked up the 2026-12-26 entry's
   own queued lead — swept `app_hierarchy.py` for OTHER features that
   silently assume `DOC_GENERAL` scope the way `v_qism_void_citation` did,
@@ -653,511 +264,100 @@ paragraph here.
   swept IT the same way for an analogous silently-dormant-or-silently-
   overscoped signal; today's sweep covered `app_hierarchy.py` only.
 
-  Prior state (2026-12-26, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): closed the
-  `v_qism_void_citation` bound-check/disclosure lead (the fourth and last
-  evidence-kind grain to get it), then found while checking whether the fix
-  would ever render that the whole qism-citation UI block has been dormant
-  since 2026-11-05 for a structural reason (all 3 live rows sit in the
-  Special Part, outside `app_hierarchy.py`'s General-Part-only scope) — kept
-  as a correct, forward-compatible no-op; shipped the 68th
-  `verify_transfer.py` guard.
+- **Cleanup rotation — current state: closed both of the 2026-12-27 entry's
+  own queued leads (Cleanup rotation, 2026-12-30), then fixed this file's
+  own renewed bloat. (1) Picked up the low-priority "`band` target_locator
+  suffix (8 rows)" lead — first correction: that count was itself stale,
+  the real population is 14 rows (11 resolved to a `dst_doc_id`, 3
+  `unresolved:non-statute`), re-measured directly rather than trusted, the
+  same "don't trust an old note" lesson this file has learned before (see
+  the old `date+fuzzy` count on 2026-12-13). Re-derived each resolved act's
+  own raw text (`build_links.py::text_by_doc`'s own reconstruction) and
+  searched for the cited band number as a top-level numbered-list item
+  ("`<N>) `"). **4/11 "found" by loose match — but both docs those 4 belong
+  to (-42953, -43183) have numbered lists that demonstrably RESTART at 1
+  repeatedly** (confirmed by extracting every item number in document
+  order for -43183, target_locator "23-bandi": the sequence runs
+  3,1,2,1,2,3,4,5,6,7,8,9,10,1,2,3,1,2,... — never once reaching past 10 —
+  so a bare "23)" hit elsewhere in the same text cannot be the cited band
+  at all. Unlike the `modda` tier (fixable by tightening heading
+  punctuation), this is invalid in principle — no punctuation rule repairs
+  a presence check against a structurally restarting counter — so no
+  classifier was built. Of the 7/11 "not found," hand-verified doc -57013
+  (target_locator "2-bandi") as a genuine instance of the
+  already-documented raw-scrape-truncation class: its own scrape jumps from
+  item "1." straight to "3.," item 2 simply absent. **Decision: no new
+  `verify_transfer.py` check** (the signal itself is invalid, same
+  precedent as the `boʻlim`/`article_count` negative results) — documented
+  as a code comment plus an `[INFO]` line reporting the corrected 14-row
+  population and the restart finding, closing the lead for real rather than
+  leaving the stale "8 rows" estimate on record. (2) The gazette-preamble
+  cross-rotation lead (does `citation_extractor.py` itself ever mistake a
+  gazette citation for a real one) is explicitly an Extractor-rotation
+  angle — re-flagged below rather than attempted out of rotation.
+  **Also fixed a real stale-bookkeeping drift found while reviewing this
+  file's own Backlog before picking a task**: the `documents.article_count`
+  Backlog entry (dated 2026-12-24, "a trustworthy corpus-wide measurement
+  of this is NOT yet built") was never updated after the 2026-12-27 session
+  actually built and ran that exact measurement and closed it as a
+  documented negative result — the same "Active threads gets updated, the
+  separately-duplicated Backlog paragraph doesn't" drift class this
+  project has hit before (`gold_id` 87's `notes` field, 2026-12-06 to
+  2026-12-11; `_meta.batches`, twice). Corrected in place below rather than
+  left to mislead a future session into re-measuring something already
+  closed.
+  **Then fixed this file's own renewed bloat**: the 2026-10-19 entry's own
+  stated convention — Active threads holds only the *current* state per
+  rotation area, full history lives in Log — had been silently abandoned
+  again: every rotation kept appending a full "Prior state" paragraph here
+  anyway, growing this section back to 1,097 lines/~83KB (vs. the 61
+  lines/~4.3KB the 2026-10-19 trim left it at). Every one of those
+  paragraphs already exists verbatim in a dated Log entry and in git
+  history, so nothing is lost by cutting them — trimmed Active threads back
+  to exactly one current-state-plus-"Next" paragraph per rotation area
+  (Extractor/Data currency/Cleanup), same as the 2026-10-19 precedent.
+  **Net effect of today's three markdown edits (Prior-state trim, the
+   bookkeeping fix, and this entry itself): 13,610 → 12,835
+  lines, 1,185,020 → 1,141,114 bytes** — the trim alone removed 803 lines
+  (-5.9%) before today's own additions (the bookkeeping fix, this bullet,
+  and the dated Log entry) were added back on top of the trimmed file.** `verify_transfer.py`: **VERIFICATION PASSED, 73
+  checks** (no new check — this was a documented-negative-result session,
+  same precedent as 2026-12-13/-21/-24); `test_transfer_e2e.py` 14/14;
+  `citation_extractor.py` self-tests 84/84 (untouched — no extractor
+  change, no `build_links.py` change, no `corpus.duckdb` rebuild, only
+  `verify_transfer.py`'s own comments/`[INFO]` line plus this markdown
+  file changed). All eleven standalone Cleanup checks re-run clean, byte-
+  identical counts to the 2026-12-27 baseline (70 f-string calls, 140 SQL
+  bindings, 228 param-arity calls, same 3 regex-clone pairs, same 3
+  code-clone pairs, same flagged dead/degenerate columns, same OKOZ sphere
+  gap). `pyflakes *.py` clean; both apps `py_compile`-checked (no
+  schema/table/view/column touched, so no deeper app sanity pass needed);
+  `bandit -r .`: 72 medium/4 low (76 total), byte-identical to the
+  2026-12-29 baseline. Fresh container cold start (`git lfs pull` + `pip
+  install -r requirements.txt`), no surprises; `git fetch origin main` +
+  `git log origin/main..HEAD`/`HEAD..origin/main` both empty — HEAD already
+  matched `origin/main` exactly, no git-state recovery needed today. Last
+  touched 2026-12-30.** See Log, 2026-12-30, for the full trace.
 
-  Prior state (2026-12-23, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): measured that
-  119/135 (88.1%) of struct-node (chapter/section-level) realizing acts are
-  editorial-only, confirmed the superseded-skew generalizes a third time
-  (100.0% vs. 85.0%, p ≈ 0.018, muted by a ceiling effect not a muted
-  effect), and shipped the identical `n_normative`/📎 fix to
-  `app_hierarchy.py`'s struct-level section plus a new `verify_transfer.py`
-  guard (65th check).
+  Prior state (2026-12-27, now superseded by the bullet above — kept as a
+  one-line pointer, full detail in that date's Log entry): built the
+  heading-vs-cross-reference classifier the 2026-12-24 entry queued,
+  closing both halves of its angle — a 269/408→19/408 cleaner
+  (hand-verified) `repeal_clause` modda-presence signal shipped as a guard
+  (69th check), a corpus-wide `article_count` check closed as a negative
+  result; also recovered an unpushed commit left from the prior session.
 
-  Prior state (2026-12-19, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): measured that
-  111/278 (39.9%) of General Part realizing acts are editorial-only,
-  confirmed the superseded-skew generalizes past the LLC slice (74.4% vs.
-  34.3%, p < 0.00001), and shipped the identical `n_normative`/📎 fix to
-  `app_hierarchy.py`'s realization pyramid, one rotation after `app_llc.py`
-  got it.
-
-  Prior state (2026-12-16, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): measured that
-  50/88 (56.8%) of the LLC dossier's `cites_cc_foundation` implementing
-  acts are backed only by LexUZ's editorial cross-reference apparatus
-  (13/16, 81.3%, among superseded ones vs. 37/72, 51.4%, among current) —
-  a real UI honesty gap, not a data bug; added `n_normative` to
-  `llc_implementing_act`, surfaced it in `app_llc.py`, shipped two new
-  `verify_transfer.py` AC7 guards (56→58).
-
-  Prior state (2026-12-13, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): exhaustive precision audit of
-  `repeal_clause`'s weakest resolution tier, `date+fuzzy:*` — the only
-  graded-confidence tier in this project, and the Backlog's own queued lead
-  from 2026-12-10 (that note's "five `date+fuzzy:0.87-0.98` rows" was itself
-  stale; the live tier is 49 rows: 0.87/0.88/0.93×1 each, 0.97×2, 0.98×5,
-  0.99×31, 1.00×8 — corrected the scope before auditing it, not just the 11
-  sub-0.99 rows the old count implied). Two corroboration approaches tried
-  and discarded, each measured rather than assumed: (1) `act.doc_number`
-  (meant to hold the cited act's own official serial, e.g. "568-II") is
-  **0/24,267 populated corpus-wide**, confirmed against the raw parquet
-  schema directly — a genuine, previously undocumented dead raw-data
-  column, same class as 2026-12-12's `tsz_codes` side-finding; filed to
-  Backlog > Cleanup, not fixed here. (2) `target_locator`'s Roman-numeral
-  "boʻlim" references can't be corroborated against the resolved act's own
-  re-derived text either — not fuzzy-tier-specific: running the identical
-  check against the dominant, already-trusted `date+title` tier (80
-  same-shaped locators) scored 0/15 "found" too, proving the method itself
-  invalid (these omnibus acts' per-provision scrape drops structural
-  heading lines entirely) rather than exposing a real gap.
-  **What worked**: independently re-deriving `resolve_fallback()`'s own
-  computation end-to-end — re-extracting the exact quoted title via a
-  local `re_item_`/`re_clause_` (deliberate duplicate of `build_links.py`'s
-  own regexes, same precedent as the existing `re_amend_event_` copy) from
-  each citing row's raw text, scoring it with `difflib` against every real
-  same-date `act` candidate, checking whether the winner and the margin
-  over the runner-up still agree with what's stored. **49/49 rows
-  re-derive the identical winner; every margin clears the live 0.15
-  shipping floor by a wide margin (min 0.215, max 0.991).** Hand-verified
-  the two lowest raw ratios (0.87, 0.88 — low enough that a coincidental
-  match to a genuinely different act was a real possibility): both are
-  real spelling/terminology drift on the CORRECT act (a "majburan"/
-  "majburiy davolash" synonym substitution plus a widened drug-type list;
-  the Soviet-era "propiska" term later legislatively renamed to "yashash
-  joyi boʻyicha roʻyxatga olinishi"), not a wrong one — the runner-up
-  candidate on each of those two dates scores 0.448/0.276, an unmistakable
-  gap, confirmed by scoring every same-date act, not just the top two.
-  **Zero genuine misresolutions.** Shipped as a permanent `verify_transfer.py`
-  AC7 guard (56th check) rather than a one-time diagnostic — re-derives and
-  checks every `date+fuzzy` row on every run, so a future corpus update
-  that narrows a real margin toward 0.15, or changes which act
-  `resolve_fallback()` would pick, trips this before it ships.
-  `check_regex_clones.py` gains exactly 2 new pairs (`re_clause_`/`re_item_`
-  IDENTICAL to `build_links.py`'s own `re_clause`/`re_item`) — expected, the
-  deliberate-duplicate-for-independent-verification precedent, not a drift
-  risk. `check_fstring_interp.py`: 63 calls (61→63, both new `{raw}`-only
-  calls verified-constant), 0 new finding; `check_sql_bindings.py`: 122
-  queries, 0 new finding; `pyflakes *.py` clean. `verify_transfer.py`:
-  **VERIFICATION PASSED**, 56 checks (one new); `test_transfer_e2e.py`
-  14/14. No `build_links.py` change, no `corpus.duckdb` rebuild —
-  `repeal_clause` itself was never wrong, only `verify_transfer.py` changed.
-  Last touched 2026-12-13.** See Log, 2026-12-13, for the full trace.
-
-  Prior state (2026-12-10, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): picked the
-  "audit an existing
-  signal's own extraction correctness" sub-angle — the same flavor as the
-  2026-10-08 `date+cc-clause-match` audit and the two conflated-key/
-  stale-regex finds (2026-11-16, 2026-11-25), not a fresh pairing of two
-  already-populated columns. Picked a signal nobody had audited yet:
-  `article_amendment.match_method`'s two weaker amending-act resolution
-  tiers, `date+civil-code-title` (43 rows) and `date+sole-law-cc-mention`
-  (52 rows), had never had the same exhaustive
-  precision audit the dominant tier `date+cc-clause-match` (478 rows) got
-  on 2026-10-08 — both weaker tiers only verify that the resolved ACT is
-  right (a title literally naming "Fuqarolik kodeksi", or being the sole
-  same-date `law` mentioning it at all); neither ever checks that the
-  TARGET ARTICLE NUMBER the amendment event names actually appears
-  anywhere in that act's own text. **Measured corpus-wide**: re-derived
-  each resolved act's full text the same way `build_links.py`'s own
-  `text_by_doc` does (string_agg over every raw row for the doc_id,
-  ordered by `file_row_number`), then searched it with
-  `citation_extractor.RE_CLAUSE`/`_expand` — the project's own real list/
-  range grammar, reused rather than a naive single-number regex (tried
-  first and discarded: it false-misses a list form like "65 va
-  66-moddalar", undercounting corroboration 63/95 instead of the true
-  80/95). **80/95 (84.2%) independently corroborated.** Hand-traced all 15
-  non-corroborated rows: every one lands on exactly 2 `amending_doc_id`s —
-  doc -7367697 (OʻRQ-1025, 11 rows) and doc -1107894 (`date+civil-code-
-  title`, 4 rows, newly found today) — and a direct substring search
-  against the raw parquet text for both docs confirms **zero** occurrences
-  of any of the 15 missed article numbers ANYWHERE in either doc's scraped
-  text, not just outside a modda-clause. -7367697's gap was already
-  documented 2026-09-30 (LexUZ's own per-provision scrape skipped that
-  act's first ~17 numbered items); -1107894 is a new instance of the same
-  class — only ONE "<N>-modda." marker survives in its entire 30KB scrape,
-  right at the very end, so articles 97/1031/1034 never had scraped text to
-  be found in. **Zero genuine misresolutions** — both weaker tiers'
-  underlying act-identification logic holds up at 100%; the gap is one
-  layer below this project's own code, in the raw scrape itself, with
-  nothing left to fix from inside the pipeline. Shipped as a permanent
-  `verify_transfer.py` AC7 guard (54th check) — every future weak-tier row
-  must either corroborate against its act's own text or be one of these 2
-  documented doc_ids, so a real new resolution bug can't hide behind this
-  one-time finding. First draft used an f-string-interpolated `doc_id IN
-  (...)` list — caught against this project's own parameterized-query rule
-  before shipping and rewritten as `= ANY(?)`, the same convention
-  `app_hierarchy.py`/`build_links.py` already use for a list parameter; a
-  second pass was needed, not a first-try pass. `verify_transfer.py`:
-  **VERIFICATION PASSED**, 54 checks (one new); `test_transfer_e2e.py`
-  14/14; `check_fstring_interp.py` (61 calls, 0 new finding) and
-  `check_sql_bindings.py` (120 queries, 0 new finding) both re-run clean
-  after the `ANY(?)` rewrite; all other Cleanup checks re-run with no
-  regression from the 2026-12-08 baseline. No `build_links.py` change and
-  no `corpus.duckdb` rebuild — `article_amendment` itself was never wrong,
-  only `verify_transfer.py` changed. Last touched 2026-12-10.** See Log,
-  2026-12-10, for the full trace, including the unrelated git-state
-  near-miss found at this session's own cold start (see Backlog > Cleanup
-  and this file's own revised step 0).
-
-  Prior state (2026-12-07, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): swept the whole
-  codebase for hand-built `dict[...] = value` keyed on a non-unique text
-  column (following the 2026-12-04 entry's own pointer); found and guarded
-  one real instance, `build_links.py`'s `void_qism` (0/22 live collisions,
-  mutation-tested). Decided the dict/join-key-safety angle looks close to
-  exhausted for a casual sweep.
-
-  Prior state (2026-12-04, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): found and
-  guarded a real dict-key collision risk in `build_links.py`'s dominant
-  repeal-resolution tier, `date+title` (74 colliding keys, 0/710 live
-  impact); separately closed `ORDINALS`'s 12-ordinal cap and `UZ_MONTHS`'s
-  12 stems as both provably complete against the raw corpus, no fix
-  needed.
-
-  Prior state (2026-12-01, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): closed the
-  3-place qism-ordinal hand-port audit the 2026-11-28 entry opened, fixing a
-  real "hamda"-conjunction gap in `verify_transfer.py`'s own `re_qism_list_`
-  guard (0/5 live impact).
-
-  Prior state (2026-11-25, further back — full detail in that date's Log
-  entry): `v_en_amendment_staleness`'s act-number extraction was silently
-  dropping all 25 legacy pre-OʻRQ-numbered amendment events — fixed both
-  extraction sites in `build_links.py`, measured zero live change, shipped a
-  permanent `verify_transfer.py` AC7 guard.
-
-  (That entry's own "Next" pointer — the `llc_implementing_act.n_hits`×
-  `derived_status` lead — is the one the 2026-12-16 bullet above picked up
-  and closed; its `act.doc_number` side finding was likewise already
-  closed by Cleanup's 2026-12-15 session, see Backlog history.)
-
-- **Cleanup rotation — current state: built the 2026-12-24 entry's own
-  queued, concretely-scoped angle — a heading-vs-cross-reference classifier
-  requiring the text *after* a candidate "`<N>-modda`" number to look like a
-  real title, not just trusting preceding punctuation. The tight classifier
-  requires three conditions together: (a) bare "modda." with no case suffix
-  (rejects "moddasi"/"moddaning"/"moddasiga" mid-sentence references), (b)
-  not directly preceded by an opening quote mark (rejects a QUOTED insertion
-  into a DIFFERENT act's own structure — found live on docs -2456411/
-  -1727648/-3832383), (c) the next word after the period starts uppercase
-  (title-shaped continuation, not a continuing lowercase clause). Re-ran the
-  12-24 entry's own 409-row `repeal_clause` modda-locator population (408
-  after excluding one Roman-numeral locator, "XX moddasi," out of scope for
-  a digit-anchored regex) with it. **Old loose substring check reproduces
-  exactly: 269/408 (65.9%) "found." New tight classifier: 19/408 (4.7%)
-  "found."** Root-caused the 250-row drop: the DOMINANT confound turned out
-  to be a THIRD one the 12-24 entry hadn't identified (neither repeal-erases-
-  heading nor embedded-cross-code-citation) — every Uzbek act's own text
-  opens with a publication-history preamble literally listing citations to
-  the GAZETTE's own numbering ("...Axborotnomasi, 1994-yil, № 5, 113-modda;
-  ..."), which trivially contains "`<N>-modda`" as a substring for dozens of
-  small, common numbers regardless of the act's own content — the loose
-  regex (no suffix/continuation check at all) counted every one of these as
-  "found." **Hand-verified all 19 tight survivors directly against
-  `full_text`** (not just trusted the regex): every one is a genuine own-
-  heading of a different omnibus "ayrim qonun hujjatlariga oʻzgartish"
-  amendment act, each introducing a numbered item amending some other,
-  separately-named law. **This is a materially cleaner "found" signal, but
-  does NOT resolve what "missing" means** — the 12-24 entry's three reasons
-  (repeal genuinely erasing the heading; raw-scrape truncation; non-"modda"
-  heading formats) still apply unchanged to the other 389 rows. **Also
-  closed the OTHER half of the 12-24 queued angle, as a negative result**:
-  tried the same tight classifier on the corpus-wide `max heading found` vs.
-  `article_count` comparison it was proposed for — barely moves the needle
-  (623/731 mismatch vs. the loose regex's 624/731), because that
-  comparison's dominant confound is different and a regex can't fix it:
-  `article_count` itself does not mean "max own modda number" for the same
-  omnibus-amendment-act class just verified (doc -2456411, article_count=25,
-  genuinely has its own items running 4..30 non-sequentially — hand-
-  confirmed, not a scrape gap). **Decision: shipped a permanent
-  `verify_transfer.py` guard (69th check)** locking in the exact 19 hand-
-  verified `clause_id`s as a regression guard, plus an `[INFO]` line with
-  both figures — but no corpus-wide `article_count` check (closed as a
-  documented negative result, same precedent as 2026-12-13/-24). Confirmed
-  `article_count` (the `documents/` parquet column, distinct from the
-  `act`/`norm_unit` schema) has zero live references anywhere in
-  `build_links.py`/`build_corpus_db.py`/`build_llc.py`/either Streamlit app
-  today — the non-sequential-numbering discovery has zero live impact,
-  filed to Backlog as a curiosity, not an urgent fix. `verify_transfer.py`:
-  **VERIFICATION PASSED, 69 checks** (one new). `test_transfer_e2e.py`
-  14/14; `citation_extractor.py` self-tests 84/84 (untouched — no extractor
-  change today, no `build_links.py` change, no `corpus.duckdb` rebuild,
-  only `verify_transfer.py` touched). All eleven standalone Cleanup checks
-  re-run clean: `check_fstring_interp.py` 69 calls (0 new — both new
-  queries are placeholder-parameterized, not f-string interpolated);
-  `check_sql_bindings.py` 137 queries, `check_param_arity.py` 225 calls,
-  both clean against the new queries' own placeholder/row-shape match;
-  `check_code_clones.py`/`check_regex_clones.py`/`check_constant_literals.py`/
-  `check_dead_columns.py`/`check_dead_views.py`/
-  `check_degenerate_raw_columns.py`/`check_enum_completeness.py`/
-  `check_okoz_sphere_coverage.py` all re-run clean, no new finding. `pyflakes`
-  clean on all four touched/checked files (caught and fixed one
-  missing-placeholder f-string on the new `[INFO]` log line before it
-  shipped). `bandit` project-wide: confirmed via `git stash` that 71
-  medium/4 low (75 total) is the TRUE pre-existing baseline as of the
-  2026-12-26 commit (not 69/4/73 as the 2026-12-25 entry's own text
-  states) — byte-identical before and after today's edit, zero new finding;
-  the 2026-12-25 entry's own count is now known to be stale by this point,
-  flagged here rather than silently trusted. Both Streamlit apps
-  `py_compile`-checked; no schema/table/view/column changed, so no deeper
-  app sanity pass needed (`article_count` already confirmed zero live
-  references, see above). Fresh container cold start (git-lfs pointer
-  stubs + no pip packages installed): `git lfs pull` + `pip install -r
-  requirements.txt` installed cleanly, no drift. **Session-start git check
-  found a real recurrence of this file's own documented failure mode**: HEAD
-  was detached ONE COMMIT AHEAD of `origin/main` (the 2026-12-26 entry's own
-  `42cb074`, the 68th-check commit) — a prior session's own final `git push`
-  had silently not reached the remote, same pattern as 2026-12-21/-23's own
-  near-misses. Fixed before touching anything else: `git checkout main &&
-  git merge --ff-only 42cb074 && git push origin main`, confirmed
-  `origin/main` now matches via a fresh `git fetch`. Last touched
-  2026-12-27.** See Log, 2026-12-27, for the full trace.
-
-  **Next Cleanup rotation**: both halves of the 12-24 queued angle are now
-  closed (one shipped as a guard, one closed as a documented negative
-  result). A fresh, concretely-scoped angle for next time: the gazette-
-  preamble confound discovered today is itself a reusable signal, not just
-  a source of noise — every act's own publication-history preamble follows
-  a fixed, parseable grammar ("`<date>-yil, № <N>, <M>-modda`"); nobody has
-  yet checked whether `build_links.py`'s own citation extraction ever
-  mistakes one of THESE gazette citations for a real Civil-Code citation
-  the way the loose `repeal_clause` check did today — worth auditing
-  `citation_extractor.py`'s anchor/stop regexes specifically against this
-  preamble shape, corpus-wide, as a precision check in its own right (an
-  Extractor-rotation angle, not Cleanup, but discovered during Cleanup work
-  — flagging across rotations rather than let it go unrecorded). Also
-  still open, lower priority: the `band` target_locator suffix (8 rows) was
-  never separately tried, low expected value given the `modda` result.
-  `DAILY_REVIEW.md` remains ~1.1MB+/13,400+ lines, a standing low-priority
-  item.
-
-  Prior state (2026-12-24, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): scoped the same
-  409-row population with a loose substring check (269/409 "found") and
-  found the signal invalid in both directions for three distinct reasons;
-  documented, no guard shipped.
-
-  Prior state (2026-12-21, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): picked up the
-  2026-12-21 entry's own
-  queued, not-yet-scoped lead — design what "independently corroborate a
-  title-match" would mean for `repeal_clause`'s dominant tiers (`date+title`
-  710 rows, `date+substring` 81 rows) against `documents/full_text`. Scoped
-  it as a direct structural analogue of the `article_amendment`
-  target-article-number audits: of the 498 `target_locator` rows naming a
-  specific article/qism/boʻlim of the resolved act, 409 name one or more
-  "`<N>-modda`" article numbers — checked whether each number appears in the
-  resolved act's own `full_text`. **269/409 (65.8%) "found," 140/409 (34.2%)
-  "missing"** — but hand-tracing concrete cases on both sides found the
-  signal is invalid in BOTH directions, for reasons specific to repeal (vs.
-  amendment): **(1)** "missing" is often the CORRECT outcome of a
-  successfully-applied repeal — doc -2456411's articles 19/21/22/25 are
-  voided by later repeal_clause rows and are entirely, cleanly absent from
-  its current `full_text` (text runs straight from heading 18 to heading 20,
-  zero residual trace) — unlike amendment, which modifies in place and
-  leaves the article present, a repeal physically removes the heading from
-  LexUZ's own scrape, so presence-checking is backwards for this table.
-  **(2)** some "missing" rows are the already-documented raw-scrape-
-  truncation class (-7367697/-1107894), found a third time: doc -1421428 is
-  recorded `article_count=1` yet its own closing clause reads "...14-modda.
-  Ushbu Qonun ... kuchga kiradi," proving real articles 2–13 exist and were
-  simply never scraped. **(3)** some are a pure heading-FORMAT difference:
-  doc -6446817 numbers its own provisions as bare "56. ..." with no word
-  "modda" anywhere in it at all, undetectable by any `-modda`-anchored
-  search regardless of punctuation tuning. **(4)** "found" is equally
-  unreliable — built and ran a corpus-wide probe (`max heading found` vs.
-  `article_count`, all 24,267 `documents/` rows) to try to generalize this
-  into a new check, and discarded it: its single largest "mismatch" (doc
-  -2640977, max-found 1945) is an inline cross-reference to the CRIMINAL
-  Code's own article 1945, not this short act's own heading — the technique
-  cannot separate a document's own heading from an embedded cross-code
-  citation using sentence-boundary punctuation alone. **Decision: no new
-  `verify_transfer.py` check shipped** — a guard built on a signal wrong in
-  both directions would be confident-looking noise, the same conclusion the
-  2026-12-13 `boʻlim` finding already reached for a different reason, now
-  independently reached for `modda` too. Documented as a `verify_transfer.py`
-  comment (same no-guard-needed precedent as that entry), not a runtime
-  check. No functional code changed: `verify_transfer.py` gained a comment
-  only, 65 checks unchanged; `test_transfer_e2e.py` 14/14; all eleven
-  standalone Cleanup checks re-run clean, zero new finding, zero regression
-  from the 2026-12-23 baseline (`check_fstring_interp.py` still 67 calls,
-  `check_sql_bindings.py` still 134 queries). No `build_links.py` change, no
-  `corpus.duckdb` rebuild. Last touched 2026-12-24.** See Log, 2026-12-24,
-  for the full trace.
-
-  **Next Cleanup rotation**: the 2026-12-21 queued lead is now closed for
-  real — "what would independent corroboration mean for `repeal_clause`'s
-  dominant tiers" has a fully-reasoned answer ("not this, and not cheaply"),
-  not left unscoped. The `band` target_locator suffix (8 rows) was never
-  separately tried — low expected value given the `modda` result, not
-  pursued. A concretely-scoped angle for next time: a heading-vs-cross-
-  reference classifier that requires the text immediately after a candidate
-  number to look like a real title (a capitalized phrase ending before the
-  next full stop) rather than trusting preceding punctuation alone — if
-  buildable and tight, it would unlock both a real corpus-wide
-  `article_count`-accuracy check and a cleaner `modda`-presence signal,
-  though distinguishing "correctly repealed" from "never scraped" would
-  still need a second, independent signal this corpus may not carry.
-  `DAILY_REVIEW.md` remains ~1MB+/13,300+ lines, a standing low-priority item.
-
-  Prior state (2026-12-21, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): mined
-  `documents/`'s `full_text` as a second, independent corroboration source
-  for `article_amendment`'s dominant tier (478/478, 100%) and re-ran the
-  weak-tier audit against it too (81/95, up from 80/95 — `event_id` 164
-  wasn't actually a scrape gap, just title-field-only text); fixed a
-  `requirements.txt` pyarrow drift and a second unpushed-commit git issue.
-
-  Prior state (2026-12-18, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): discovered the
-  unused `documents/` parquet (correcting a prior session's false claim it
-  doesn't exist), used it as an independent ground truth to find that
-  `date+cc-clause-match`'s title-exclusion is load-bearing for 44/478 rows —
-  not a bug, but shipped a permanent guard (60th check) against "fixing" it.
-
-  Prior state (2026-12-15, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): built
-  `check_degenerate_raw_columns.py` (16th check), sweeping the raw parquet
-  for columns that are uniformly empty or a single placeholder value
-  corpus-wide — closed the queued `act.doc_number` backlog item (0/24,267
-  populated, genuinely dead) and independently cross-confirmed `tsz_codes`/
-  `status`/`language`/`script` as the same shape, zero regressions.
-
-  Prior state (2026-12-12, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): built
-  `check_okoz_sphere_coverage.py` (15th check), finding `okoz/
-  okoz_classifier.md` documents only 19 of the 21 OKOZ spheres the raw
-  corpus actually uses (spheres 20/21, 2,232 docs, zero live impact on the
-  Civil Code build); side finding that `tsz_codes` is a degenerate
-  placeholder column.
-
-  Prior state (2026-12-08, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): re-ran all
-  fourteen repeatable checks as baseline (zero new findings, zero
-  regressions — the same 5 documented `check_enum_completeness.py` false
-  positives and the same counts across every other check as the 2026-12-05
-  baseline), then closed that check's
-  own flagged "blind spot #2" residual: its *access-style* field
-  (direct `[key]` indexing, a live KeyError risk, vs. `.get(key, default)`,
-  a safe fallback) turned out not to be a "best-effort textual guess" as the
-  docstring claimed — `dict_literal_sets()`'s third tuple slot was hardcoded
-  `None` and never read anywhere, a pure no-op, the same
-  docstring-claims-more-than-the-code-does shape as the 2026-09-23
-  `paragraph_division` finding. Replaced it with a real AST data-flow trace:
-  added a shared `ast_scope.parent_map()` (id(node) -> immediate parent,
-  the one primitive `build_scope_map()`/`assigns_by_name()` didn't already
-  provide), then a new `access_style()` that resolves each dict literal's
-  own immediate use (`{...}[k]`/`{...}.get(k)` inline) or, if it's bound to
-  a plain `name = {...}`, walks every `Load` of that name within its real
-  reach (whole file for a module-level name, just the enclosing function's
-  subtree — closures included — for a local one) and classifies it
-  "direct" the moment ANY unguarded `[key]` use is found anywhere in reach
-  (even alongside a safe one elsewhere — one unguarded path is enough to
-  crash), "safe" if every use found is `.get()`, "indirect" if bound but
-  never traceably used in reach (a disclosed blind spot, not a clean bill
-  of health). **Proved it first** with 7 synthetic mutation cases covering
-  every classification plus 2 adversarial shapes (same-named dict scoped
-  separately in two different functions — correctly classified
-  independently, not conflated; a dict only ever passed to another function
-  — correctly "indirect", not a false "safe") before trusting it against
-  the real codebase.
-
-  **Measured corpus-wide**: of the 13 dict-literal sites already tied to a
-  real enum column, 7 were direct-indexed, 6 `.get()`-guarded, 0 indirect.
-  Hand-read all 7: 6 are safe in practice despite being "direct" by this
-  check's own honest criteria — `build_gold_sample_novel.py`'s/
-  `score_gold.py`'s `field_index`/`FIELD_INDEX` and
-  `measure_extractor_recall.py`'s two `texts` dicts key on a small, fixed
-  set of Python-side field names the same file defines and iterates itself
-  (never live DB data), and `structure_parser.py`'s `counters` keys on its
-  own function's literals — nothing outside each file's own control can
-  ever supply an unexpected key to any of these four. **The 7th was real**:
-  `app_hierarchy.py:445`'s inline `{...}[kind]` in `page_structure()`
-  (the "Structural tree" page) keys straight off a bare, unfiltered
-  `SELECT ... FROM struct_node` — every *other* classification/display dict
-  in both Streamlit apps (`REL_LABEL`/`KIND_BADGE`/`CHANGE_BADGE`/
-  `ctype_desc` in app_hierarchy.py; `TIER_LABEL`/`KIND_BADGE`/`CHANGE_BADGE`
-  in app_llc.py) already uses `.get()` for exactly this reason, but this one
-  didn't — a real, live-today-safe-but-fragile landmine: `struct_node.kind`
-  has exactly 4 values today (confirmed directly against the live DB:
-  chapter 71, part 6, section 57, subsection 8 — matching the dict exactly,
-  which is also why `check_enum_completeness.py` scores it "complete"), so
-  nothing crashes *yet*, but a 5th kind from a future corpus update would
-  take down the whole page with an uncaught `KeyError` instead of degrading,
-  unlike its four siblings. Fixed with the same `.get(kind, fallback)`
-  convention its siblings already use, fallback title-cased from the raw
-  `kind` string rather than silently dropped. Verified byte-identical
-  rendering for all 4 real kinds by running `page_structure()`'s own
-  query+walk logic directly against the live `corpus.duckdb` before/after
-  (142 lines, identical) and confirmed the new fallback actually fires and
-  produces a sane string for a synthetic 5th kind. Re-ran
-  `check_enum_completeness.py`: tally flips 7 direct/6 safe → 6 direct/7
-  safe, as predicted; re-ran all fourteen checks plus `verify_transfer.py`
-  (VERIFICATION PASSED) and `test_transfer_e2e.py` (14/14) after — zero
-  regressions, including a byte-identical `check_dead_columns.py` before/
-  after diff and `check_code_clones.py` still showing the same 6 pairs
-  despite 3 new functions added. No `corpus.duckdb` rebuild — this touched
-  only `app_hierarchy.py`, `ast_scope.py`, `check_enum_completeness.py`.
-  Docstring rewritten to describe the real trace instead of the old
-  unimplemented guess, and to record today's numbers. Last touched
-  2026-12-08.** See Log, 2026-12-08, for the full trace.
-
-  **Next Cleanup rotation**: re-run all fourteen checks; no residual from
-  this thread. The two 2026-12-02 `RE_SECTION_LIST`/`RE_ROMAN_CHAPTER` gaps
-  (see Backlog) remain open at their own documented zero-impact scope. A
-  fresh angle worth trying if no residual is picked up instead: every
-  scripted check so far targets Python-side drift (dicts, regexes,
-  constants, SQL literals); none yet look at the *markdown source*
-  (`documents/`) or the parquet's own `okoz`/`structure` columns for an
-  analogous hand-maintained-vocabulary gap the way `check_enum_completeness.py`
-  does for corpus.duckdb's schema — untried territory, not yet scoped.
-
-  Prior state (2026-12-05, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): re-ran all
-  thirteen repeatable checks as baseline (zero new findings, zero
-  regressions, same breakdown as the 2026-12-02 baseline), then added a
-  fourteenth — `check_enum_completeness.py` — which generalizes the "a
-  hand-written vocabulary set is missing a real value the corpus actually
-  uses" technique the 2026-12-04 Data currency rotation applied by hand to
-  two specific dicts (`ORDINALS`, `UZ_MONTHS`) into a repeatable,
-  schema-wide check. Pulls every base-table VARCHAR column with 2-20
-  distinct real values (<=40 chars each) from the live schema — 24 found
-  that day — then AST-walks every `.py` file for dict literals and if/elif
-  comparison chains, flagging any hand-enumerated literal set that is a
-  non-empty PROPER SUBSET of some column's real value set (looks complete,
-  isn't), while separately recording exact matches (16 found, all provably
-  complete, same recording convention as ORDINALS/UZ_MONTHS). First run
-  found 6 proper-subset candidates, 5/6 false positives from documented
-  blind spots, 1 real (a `build_links.py` self-reference gap, 34 `link_edge`
-  rows, 0 live UI impact — fixed). See Log, 2026-12-05, for the full trace.
-
-  Prior state (2026-12-02, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): re-ran all twelve
-  checks clean, added a thirteenth, `check_regex_clones.py`, which found 2
-  real but zero-impact-today "hamda"-conjunction gaps (`RE_SECTION_LIST`,
-  `RE_ROMAN_CHAPTER`), filed to Backlog rather than fixed.
-
-  Prior state (2026-11-29, further back — full detail in that date's Log
-  entry): fixed the `build_okoz.py`/`okoz_assignment` validation-wipe
-  landmine.
-
-  Prior state (2026-11-23, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): closed the
-  long-deferred `score_gold.py` unblanked-window precision gap by giving
-  `citation_extractor.py` a public `scan_anchors()` entry point and routing
-  `score_gold.py`/`gold_sampling.py`/`measure_extractor_recall.py` through
-  it instead of each independently calling the private `_anchors()` on raw
-  text; 4 gold records retired as a result (805→801). The 2026-11-23 entry
-  itself is further back — see that date's Log entry for the full trace,
-  not repeated here.
-
-  Prior state (2026-11-20, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): forensically
-  root-caused the recurring stale/detached-HEAD-at-session-start pattern
-  (4th occurrence) via `git reflog` timestamps — confirmed benign, zero
-  lost work, fixed procedurally (the file's own step 0, still in force,
-  confirmed working again at this session's own cold start today).
+  **Next Cleanup rotation**: both the `band`-locator lead and the
+  `article_count` Backlog drift are closed for good. The gazette-preamble
+  cross-rotation angle (does `citation_extractor.py` ever mistake a
+  gazette "`<date>-yil, № <N>, <M>-modda`" citation for a real one) remains
+  open and is explicitly an Extractor-rotation angle, not Cleanup's own —
+  see Backlog > Extractor recall/precision. `DAILY_REVIEW.md`'s own size is
+  addressed for now by today's trim; re-check it again in a few weeks' time
+  once Active threads has had a chance to re-accumulate, and hold the
+  2026-10-19/2026-12-30 convention going forward — a closed thread gets
+  folded into Backlog (if a residual remains) or just lives in the Log
+  entry, not a growing "Prior state" paragraph here.
 
 ---
 
@@ -2638,32 +1838,40 @@ paragraph here.
   new check's `KNOWN` registry records it and fails loudly if its real
   value set ever changes. See Active threads (Cleanup rotation) and Log,
   2026-12-15, for the full measurement and the mutation-test proof.
-- **`documents.article_count` looks like it systematically undercounts for
+- ~~**`documents.article_count` looks like it systematically undercounts for
   acts with a severely truncated raw scrape, but a trustworthy corpus-wide
-  measurement of this is NOT yet built.** Found 2026-12-24 (Cleanup
-  rotation) while trying to corroborate `repeal_clause`'s `modda`
-  target_locator rows against `documents/full_text`: doc -1421428 is
-  recorded `article_count=1` yet its own closing clause reads "...14-modda.
-  Ushbu Qonun ... kuchga kiradi" (an entry-into-force clause is always the
-  LAST article), proving real articles 2-13 exist and were simply never
-  scraped — the same class as the already-documented -7367697/-1107894
-  `article_amendment` gaps, now seen on `documents.article_count` directly.
-  A same-day attempt to generalize this into a real corpus-wide check (max
-  "`<N>-modda.`" heading found anywhere in a doc's own `full_text`, vs. its
-  `article_count`, across all 24,267 `documents/` rows) was tried and
-  discarded: of 672 raw mismatches, the largest (doc -2640977) turned out to
-  be an inline cross-reference to the CRIMINAL Code's own article 1945, not
-  a real heading — sentence-boundary punctuation alone can't tell a
-  document's own heading from an embedded cross-code/Vedomosti citation.
-  **Not fixed, not measured at scale, not guarded** — the undercounting
-  phenomenon is real (hand-verified on at least -1421428, plus 15 more
-  `article_count=1` docs surfaced the same session, see Log 2026-12-24), but
-  no number from the discarded probe is trustworthy enough to report as a
-  corpus-wide rate. Needs a real heading-vs-citation classifier (require a
-  title-shaped continuation after the candidate number, not just preceding
-  punctuation) before this can be measured honestly — a concretely scoped,
-  not-yet-attempted angle for a future Cleanup rotation. See Active threads
-  (Cleanup rotation) and Log, 2026-12-24, for the full trace.
+  measurement of this is NOT yet built.**~~ **Built and closed 2026-12-27
+  (Cleanup rotation) — found stale here 2026-12-30, 3 days after the fact:
+  this paragraph was never updated when the 2026-12-27 session actually did
+  the work it describes as "not yet attempted," the same
+  Active-threads-updated/Backlog-paragraph-not-mirrored drift class as
+  `gold_id` 87's `notes` field (2026-12-06 to 2026-12-11) and `_meta.batches`
+  (twice before). The heading-vs-cross-reference classifier this paragraph
+  called for (require a title-shaped continuation after the candidate
+  number, not just preceding punctuation) WAS built 2026-12-27 and run on
+  exactly this comparison (all 24,267 `documents/` rows): result **623/731
+  mismatch, barely different from the loose regex's 624/731** — tightening
+  the regex doesn't move this comparison, because its dominant confound
+  turned out to be different from what this paragraph assumed. Re-examining
+  doc -2456411 found the real reason: `article_count` does not mean "the max
+  number used in the act's own `modda` headings" for omnibus
+  "ayrim qonun hujjatlariga oʻzgartish" amendment acts at all — their own
+  structure is a flat numbered instruction list, not sequentially-numbered
+  substantive articles (confirmed: genuine top-level items running
+  4,5,7,8,...,30, non-sequential, against a recorded `article_count` of 25
+  — not a scrape gap, every heading is real). A heading classifier, however
+  tight, cannot fix a mismatch in what the comparison's OTHER side means.
+  **Decision (made 2026-12-27, only now correctly recorded here): no
+  corpus-wide `article_count` check shipped** — closed as a documented
+  negative result in a `verify_transfer.py` comment, not left open. (The
+  2026-12-24 session's own original finding — doc -1421428, `article_count=1`
+  despite real articles 2-13 existing, a genuine raw-scrape truncation — is
+  a real, still-true, separate phenomenon from the omnibus-act confound that
+  turned out to dominate the corpus-wide check; it's just not independently
+  worth a second corpus-wide measurement now that the broader check has been
+  tried and found not to generalize.) See Active threads (Cleanup rotation,
+  2026-12-27 entry) and Log, 2026-12-27, for the full trace; see Log,
+  2026-12-30, for this bookkeeping fix.
 - **`okoz/okoz_classifier.md` documents only 19 of the 21 OKOZ spheres the raw
   corpus actually uses (spheres 20 and 21 are completely undocumented).**
   Found 2026-12-12 via a new permanent Cleanup check, `check_okoz_sphere_
@@ -3068,6 +2276,26 @@ paragraph here.
 ---
 
 ## Log
+
+### 2026-12-30 — Cleanup rotation: closed the `band` target_locator corroboration lead (corrected a stale "8 rows" count to 14, found the signal invalid in principle — restarting numbered lists, not a fixable confound), fixed a real stale-bookkeeping drift in this file's own Backlog (the `article_count` item was already closed 2026-12-27 but never marked), and re-applied the 2026-10-19 Active-threads-trim convention that had silently lapsed again (13,610 → 12,807 lines)
+
+**Session start**: `git fetch origin main`, then `git log origin/main..HEAD` and `git log HEAD..origin/main` — both empty, `git rev-parse HEAD origin/main` printed the same hash twice (`e10aafb`). Clean start, no detached-HEAD/unpushed-commit recovery needed. Fresh container cold start: `git lfs pull` then `pip install -r requirements.txt` (duckdb/pyarrow/streamlit/pyflakes/vulture/bandit all installed from the pinned versions, no drift). Baseline `python verify_transfer.py`: **VERIFICATION PASSED, 73 checks**.
+
+**Rotation choice**: forward from the observed 3-day cycle (Cleanup 2026-12-27, Extractor 2026-12-28, Data currency 2026-12-29), today is Cleanup. Read Active threads > Cleanup first, per the file's own convention: the 2026-12-27 entry's own "Next Cleanup rotation" pointer named two things — a low-priority, never-tried `band` target_locator corroboration check (explicitly flagged "8 rows... low expected value"), and a gazette-preamble cross-rotation lead explicitly scoped to Extractor, not Cleanup. Picked up the `band` lead (in-rotation, concretely scoped, cheap to measure) rather than the out-of-rotation one.
+
+**`band`-locator investigation.** `repeal_clause.target_locator ILIKE '%band%'` returns **14 rows, not 8** — the backlog's own count was stale and corrected before using it, same "measure before trusting an old note" lesson this project has learned repeatedly (e.g. 2026-12-13's `date+fuzzy` count). Of the 14: 11 resolve to a real `dst_doc_id`, 3 are `unresolved:non-statute` (out of scope — nothing to corroborate against). For the 11 resolved rows, re-derived each target act's own raw text exactly the way `build_links.py::text_by_doc` does (string_agg over every raw row for the doc_id, ordered by `file_row_number` — no title, same exclusion `build_links.py`'s own 2026-12-18 comment documents as load-bearing) and searched for the cited band number as a top-level numbered-list item, `"<N>) "`.
+
+**4/11 "found" by this loose match: clause_id 133 (11-bandi), 381 (7-bandi), 590 (2-bandi) — all three doc -42953 — and 385 (8-bandi), doc -43183.** Before trusting this as real corroboration (the exact mistake the `modda` tier's loose check made on 2026-12-24/-27), extracted every `"<N>) "` item number in document order for both docs to check whether the numbering is actually flat. It is not: doc -43183's own sequence runs `3,1,2,1,2,3,4,5,6,7,8,9,10,1,2,3,1,2,3,4,5,6,7,8,9,1,2,3` (28 matches total, never once exceeding 10 before restarting) — its own text is a sequence of top-level amending items, each carrying its OWN nested sub-list that restarts at 1. Doc -42953's sequence similarly runs `5..21` then restarts at `1,2`. Checked directly against the one citing `target_locator` that would expose this hardest, "23-bandi" (clause_id 510, doc -43183): **23 never appears as a top-level band number anywhere in this document's own numbering at all** — the earlier loose "found" hits for 8-bandi/7-bandi/11-bandi/2-bandi in the same two docs are coincidental matches against SOME sub-list's own restarting counter, not the cited top-level band. Unlike the `modda` tier (where a tighter heading-vs-cross-reference classifier fixed a real but incidental gazette-preamble confound, 2026-12-27), this is invalid in principle: no punctuation or continuation rule repairs a presence check against a counter that structurally restarts mid-document. No classifier was built or attempted.
+
+Of the 7/11 "not found," hand-verified the shortest two directly against their full (short) raw text. Doc -57013 (target_locator "2-bandi," 398 chars total) scrapes "... 1. 1-oktabr ... kuni deb hisoblansin. 3. Oʻzbekiston Respublikasining ..." — **item 2 is simply absent from the scrape**, the citing text's own numbered list jumping straight from "1." to "3." This is a genuine instance of the already-documented raw-scrape-truncation class (-7367697/-1107894/-1421428), now seen on a `band`-level citation rather than `modda`-level. Doc -10550 (target_locator "3-bandining," 251 chars) contains no top-level numbered list at all in its surviving scrape (only a mid-sentence "bandlarida" cross-reference to a DIFFERENT act's own sub-clauses) — consistent with the same truncation class, not separately diagnostic.
+
+**Decision: no new `verify_transfer.py` check shipped.** The signal is invalid for a structural reason specific to this locator type (restarting nested enumeration), not a fixable confound — documenting it as a negative result, same precedent as the `boʻlim` Roman-numeral comment (2026-12-13) and the `article_count` finding (2026-12-24/-27), is the right level of permanence: enough that a future session doesn't re-spend a day re-discovering the same restart pattern, not so much that it pretends to be an actionable check when there is nothing to check. Added a comment plus an `[INFO]` line to `verify_transfer.py` (immediately after the modda-locator `[INFO]` line) recording the corrected 14-row population and the restart finding. This closes the "Next Cleanup rotation" `band`-locator lead for good.
+
+**Found and fixed a real stale-bookkeeping drift while re-reading Backlog > Cleanup before picking today's task.** The `documents.article_count` entry (dated 2026-12-24, reading "a trustworthy corpus-wide measurement of this is NOT yet built") was never updated after the 2026-12-27 session actually built that exact measurement (the heading-vs-cross-reference classifier) and closed it as a documented negative result (623/731 mismatch, barely different from the loose regex's 624/731 — `article_count` doesn't mean "max modda heading number" for omnibus amendment acts, a classifier can't fix a mismatch in what the OTHER side of the comparison means). The 2026-12-27 session correctly updated Active threads and shipped the 69th `verify_transfer.py` check for the *adjacent* `repeal_clause` corroboration question, but never touched this separately-duplicated Backlog paragraph describing the `article_count` angle specifically — the same "Active threads gets updated, the Backlog copy doesn't" drift class already seen twice before on `gold_id` 87's `notes` field (2026-12-06 → 2026-12-11, 5 days stale) and `_meta.batches` (twice). Fixed in place (struck through, pointed at the real 2026-12-27 resolution, old content preserved for context) rather than left to mislead a future session into re-attempting an already-closed measurement.
+
+**Re-applied the 2026-10-19 Active-threads-trim convention, which had silently lapsed.** That entry's own stated rule — Active threads holds only the *current* state per rotation area, full history lives in the dated Log — had not actually been followed since: every rotation since kept appending a full "Prior state (`<date>`, ...)" paragraph to the bullet above it, the exact growth pattern the 2026-10-19 trim existed to stop. Active threads had regrown to 1,097 lines/~83KB (vs. 61 lines/~4.3KB right after the 2026-10-19 trim) out of a 13,610-line/1,185,020-byte whole file. Checked first that nothing would be lost: every "Prior state" paragraph removed already exists, verbatim, in that date's own Log entry (confirmed via `grep -n` against the Log section's date headers before deleting anything) and in git history. Trimmed all three rotation areas (Extractor, Data currency, Cleanup) back down to exactly one current-state-plus-"Next" paragraph each, replacing roughly a dozen "Prior state" pointers per area with nothing (not even a pointer list — the convention's own text already says Log is where that history lives). **Measured: the Prior-state deletion alone cut 13,610 → 12,807 lines (-803, -5.9%); after today's own additions on top (this Log entry, the Active-threads bullet rewrite, and the `article_count` bookkeeping fix below), the file nets out at 12,838 lines / 1,141,627 bytes — still a net reduction from the 13,610-line / 1,185,020-byte starting point, despite adding real new content.** No code touched by the trim itself.
+
+`python verify_transfer.py`: **VERIFICATION PASSED, 73 checks** (no new check — a documented-negative-result session, same precedent as 2026-12-13/-21/-24; the new `[INFO]` line reports the corrected `band`-locator population and finding without adding a `check()` assertion, since there is nothing left to assert). `test_transfer_e2e.py` 14/14; `citation_extractor.py` self-tests 84/84 (untouched — no extractor change, no `build_links.py` change, no `corpus.duckdb` rebuild; `link_edge` stays at 10263). All eleven standalone Cleanup checks re-run clean, byte-identical to the 2026-12-27/-29 baselines: `check_fstring_interp.py` 70 calls, `check_sql_bindings.py` 140 queries, `check_param_arity.py` 228 calls, `check_regex_clones.py`/`check_code_clones.py` the same 3+3 known pairs, `check_constant_literals.py`/`check_dead_columns.py`/`check_dead_views.py`/`check_degenerate_raw_columns.py`/`check_enum_completeness.py`/`check_okoz_sphere_coverage.py` all unchanged. `pyflakes *.py` clean (including the edited `verify_transfer.py`). Both apps `py_compile`-checked — no schema/table/view/column touched today, so no deeper app sanity pass needed. `bandit -r . -x ./articles,./documents,./okoz,./structure`: 72 medium/4 low (76 total), byte-identical to the 2026-12-29 baseline. Only `verify_transfer.py` (comment + `[INFO]` line) and `DAILY_REVIEW.md` changed; `corpus.duckdb`/`build_links.py`/every other `.py` file untouched.
 
 ### 2026-12-29 — Data currency rotation: swept `app_hierarchy.py` for other features silently assuming `DOC_GENERAL` scope the way `v_qism_void_citation` did (the 2026-12-26 entry's own queued lead) — found it's the only dormant one, confirmed with per-signal population counts, shipped three new permanent guards (71st-73rd checks)
 

@@ -1860,6 +1860,46 @@ def main() -> int:
             "19 (4.7%) hand-verified above -- a materially cleaner but much "
             "narrower signal, not a general presence check")
 
+        # Picked up the 2026-12-27 entry's own queued, low-priority lead:
+        # whether `repeal_clause.target_locator`'s "band" (item/clause,
+        # not article) suffix has the same presence-corroboration angle as
+        # the "modda" tier just above (Cleanup rotation, 2026-12-30). First
+        # correction: that entry's own "8 rows" estimate was itself stale --
+        # the real population is 14 rows (11 resolved to a dst_doc_id, 3
+        # `unresolved:non-statute`), not 8; re-measured directly rather than
+        # trusted. For the 11 resolved rows, re-derived each target act's own
+        # raw text the same way `build_links.py::text_by_doc` does and
+        # searched for the cited band number as a top-level numbered-list
+        # item ("<N>) "). **4/11 "found" by this loose match -- but every one
+        # of those 4 resolves to one of just two docs (-42953, -43183) whose
+        # own numbered lists demonstrably RESTART at 1 repeatedly** (each
+        # top-level amending item carries its own nested sub-list) --
+        # confirmed directly by extracting every "<N>) " item number in
+        # document order for -43183 (target_locator cites "23-bandi"): the
+        # sequence is 3,1,2,1,2,3,4,5,6,7,8,9,10,1,2,3,1,2,... -- it never
+        # once reaches past 10 before restarting, so a bare "23)" hit
+        # elsewhere in the same text cannot be the cited band at all. Unlike
+        # the modda tier (where tightening the heading punctuation fixed a
+        # real but incidental gazette-preamble confound), this is invalid in
+        # principle: no punctuation tightening repairs a presence check
+        # against a counter that structurally restarts, so no classifier was
+        # built. Of the 7/11 "not found", hand-verified at least one as a
+        # genuine instance of the already-documented raw-scrape-truncation
+        # class (-7367697/-1107894/-1421428): doc -57013 (target_locator
+        # "2-bandi") scrapes item "1." followed immediately by item "3." --
+        # item 2 is simply absent from the scrape, not repealed or
+        # renumbered. **Decision: no new verify_transfer.py check shipped**
+        # -- same precedent as the `boʻlim` Roman-numeral comment above and
+        # the 2026-12-24 `article_count` finding: a documented negative
+        # result, not a one-time diagnostic to silently lose. This closes
+        # the "band" lead the 2026-12-27 entry queued (see DAILY_REVIEW.md,
+        # Backlog > Cleanup, for the full per-row trace).
+        log("  [INFO] repeal_clause band-locator presence, 14 rows (not the "
+            "stale '8' previously on record): 4/11 resolved rows' loose "
+            "presence match traces to a demonstrably-restarting numbered "
+            "list, not a real corroboration; >=1/7 non-matches is a genuine "
+            "scrape gap -- signal invalid in principle, no check shipped")
+
         sup = con.execute(
             "SELECT count(DISTINCT doc_id) FROM v_act_currency WHERE derived_status='superseded'"
         ).fetchone()[0]
