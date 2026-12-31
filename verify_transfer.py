@@ -1346,6 +1346,110 @@ def main() -> int:
               f"differ: {qonun_naming_paren_diffs_}"
               if qonun_naming_paren_diffs_ else "")
 
+        # Extractor rotation, 2026-12-31: the 70th check above tested the
+        # missing-stop direction only for RE_STOP_QONUN_BARE/RE_STOP_KODEKSNING
+        # (DAILY_REVIEW.md Active threads, 2026-12-28 entry's own "fresh angle
+        # not yet tried" flag) -- the 2026-12-09 alias catalog below (722
+        # distinct self-naming tokens beyond MK/SK/OK/GK/FK) also contains 22
+        # tokens that are themselves matched by RE_STOP's or RE_STOP_ABBR's
+        # UNCONDITIONAL branches (Nizom/Qonuni/Reglament/Yoʻriqnoma/
+        # Konstitutsiya/qarori and 16 short-code forms like IPK/FPK/JPK/XPK/
+        # MSK/TUK/DUK/DTK/BPK/JIK/HKK/MAK/TIEK/TMEK -- every other code this
+        # corpus cites, naming itself the same "(... <token> deb yuritiladi)"
+        # way the Civil Code does) -- has blanking THEIR naming-paren span ever
+        # destroyed a genuine unconditional stop the same way it could in
+        # principle for RE_STOP_QONUN_BARE?
+        #
+        # A first, unscoped attempt (not shipped -- see DAILY_REVIEW.md
+        # 2026-12-31 for the full trace) got this wrong: leaving every
+        # RE_STOP/RE_STOP_ABBR match inside ANY naming-paren span unblanked,
+        # not just spans whose own alias token is one of the 22, reproduces
+        # the Civil Code's OWN already-fixed self-naming bug instead (every
+        # "(... Fuqarolik kodeksi deb yuritiladi)" clause's alias text itself
+        # ends in "kodeksi", a RE_STOP word, regardless of excluding
+        # "kodeks"-prefixed tokens from the alias CATALOG -- that exclusion
+        # only keeps such tokens out of the count, it doesn't stop RE_STOP
+        # from matching the literal word wherever it sits). 8 of 19,553
+        # pairs differed, every one this exact already-known false-stop
+        # shape, not a new missing-stop finding -- confirms unblanking is
+        # wrong for THAT case, the reason full blanking was shipped in the
+        # first place (2026-11-18), not evidence of a gap here.
+        #
+        # Rescoped per-span: only when a span's OWN captured alias token
+        # (the same re_alias_def_/re_alias_token_ extraction the alias_flags
+        # check below uses) is itself a stop-matching, non-excluded token
+        # does that span's RE_STOP/RE_STOP_ABBR matches stay unblanked;
+        # every other span (including the Code's own) blanks exactly as
+        # today. Measured corpus-wide with real build_links.py parameters
+        # (`allow_fk_alias`, `is_the_code`, `doc_type`) across all 10,348
+        # candidate rows / 19,553 (row, field) pairs: 219 (row, field, token)
+        # combinations actually reach a scoped span (not vacuous -- spread
+        # across 16 of the 22 tokens, mostly the short-code forms naming the
+        # criminal/civil-procedure/economic/administrative codes this corpus
+        # cites alongside the Civil Code). **0 of 19,553 pairs differ.**
+        stop_naming_paren_diffs_ = []
+        known_short_codes_stop_ = {"MK", "SK", "OK", "GK", "FK"}
+
+        def _is_stop_matching_non_excluded_(token_: str) -> bool:
+            if token_.lower().startswith("kodeks") or token_ in known_short_codes_stop_:
+                return False
+            return bool(cx_.RE_STOP.fullmatch(token_) or cx_.RE_STOP_ABBR.fullmatch(token_))
+
+        def _blank_keep_stop_scoped_(text: str) -> str:
+            out_ = text
+            for pat_ in (cx_.RE_NAMING_PAREN, cx_.RE_NAMING_PAREN_CC_DASH):
+                for m_ in pat_.finditer(out_):
+                    span_ = m_.group(0)
+                    dm_ = re_alias_def_.search(span_)
+                    scoped_ = False
+                    if dm_:
+                        tm_ = re_alias_token_.search(dm_.group(1).strip())
+                        if tm_ and _is_stop_matching_non_excluded_(tm_.group(1)):
+                            scoped_ = True
+                    if not scoped_:
+                        new_span_ = " " * len(span_)
+                    else:
+                        keep_ = [False] * len(span_)
+                        for sub_ in (cx_.RE_STOP, cx_.RE_STOP_ABBR):
+                            for sm_ in sub_.finditer(span_):
+                                for i_ in range(sm_.start(), sm_.end()):
+                                    keep_[i_] = True
+                        new_span_ = "".join(c_ if k_ else " " for c_, k_ in zip(span_, keep_))
+                    out_ = out_[:m_.start()] + new_span_ + out_[m_.end():]
+            return out_
+
+        for row_id, doc_id, doc_type, *stop_texts_ in con.execute(f"""
+            SELECT file_row_number, doc_id, doc_type,
+                   article_text, cross_references, amendment_note
+            FROM {raw}
+            WHERE regexp_matches(lower(coalesce(article_text,'') || ' ' || coalesce(cross_references,'')
+                                       || ' ' || coalesce(amendment_note,'')), 'kodeks|\\bfk\\b')
+        """).fetchall():
+            is_code_stop_ = doc_id in alias_cc_docs_
+            for field, text in zip(alias_fields_, stop_texts_):
+                if not text:
+                    continue
+                before_ = cx_.extract(text, allow_fk_alias=doc_id in alias_fk_docs_,
+                                       is_the_code=is_code_stop_, doc_type=doc_type)
+                cx_._blank_naming_parens = _blank_keep_stop_scoped_
+                try:
+                    after_ = cx_.extract(text, allow_fk_alias=doc_id in alias_fk_docs_,
+                                          is_the_code=is_code_stop_, doc_type=doc_type)
+                finally:
+                    cx_._blank_naming_parens = orig_blank_naming_parens_
+                if before_ != after_:
+                    stop_naming_paren_diffs_.append((row_id, doc_id, field))
+        check(len(stop_naming_paren_diffs_) == 0,
+              "a naming-paren span that blanks away one of the 22 OTHER "
+              "self-naming alias tokens RE_STOP/RE_STOP_ABBR already treats "
+              "as an unconditional stop (Nizom/Qonuni/Reglament/Yoʻriqnoma/"
+              "Konstitutsiya/qarori, or a short-code form) never changes "
+              "extract()'s real output -- the unconditional RE_STOP branches "
+              "have no missed-stop exposure to _blank_naming_parens() either",
+              f"{len(stop_naming_paren_diffs_)} (row, field) pairs "
+              f"differ: {stop_naming_paren_diffs_}"
+              if stop_naming_paren_diffs_ else "")
+
         alias_flags = []
         for row_id, doc_id, doc_type, *alias_texts in con.execute(f"""
             SELECT file_row_number, doc_id, doc_type, article_text, cross_references, amendment_note

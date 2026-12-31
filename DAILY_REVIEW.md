@@ -89,101 +89,76 @@ thread closes, fold its outcome into Backlog (if a residual remains) or
 just let the Log entry be the permanent record — don't also keep growing a
 paragraph here.
 
-- **Extractor rotation — current state: picked up the 2026-12-25 entry's own
-  queued lead — checked whether `_blank_naming_parens()`'s space-fill (fixed
-  twice now for the spurious-ANCHOR direction: a real `RE_ANCHOR_CC` match
-  sitting inside its own "(... deb yuritiladi)" naming clause) has an
-  analogous gap in the OPPOSITE direction for `RE_STOP_QONUN_BARE`/
-  `RE_QONUN_SELF` specifically — a genuine STOP signal destroyed by the same
-  blanking, rather than a spurious one created by it. The concern: a document
-  that self-names itself "Qonun" via "(bundan buyon matnda ... Qonun deb
-  yuritiladi)" has the literal word "Qonun" blanked away as part of its own
-  defining clause; if that occurrence (or an earlier `RE_ACT_QUALIFIER`
-  "toʻgʻrisida" in the same gap, which condition (b) needs) was the ONLY
-  thing that would have told `extract()` a different act is under
-  discussion, blanking it could let the scan wrongly keep attributing a
-  LATER clause to the Civil Code.
-  **Scoped first, cheaply**: of 3,523 naming-paren spans (`RE_NAMING_PAREN`/
-  `RE_NAMING_PAREN_CC_DASH`) across all 10,348 candidate rows' three source
-  fields, 51 contain a bare "Qonun" match at all — real text for a destroyed
-  stop-signal to live in, not vacuously zero (unlike the same scoping check
-  run against `RE_STOP_KODEKSNING`: 0 naming-paren spans anywhere contain a
-  bare "kodeksning" match, so that analogous question is vacuous and not
-  worth a guard). None of the 51 have "ushbu/mazkur/shu" directly adjacent to
-  "Qonun" inside the span (condition (a) never applies here), but several do
-  carry an earlier `RE_ACT_QUALIFIER` inside the SAME span (e.g. "...
-  toʻgʻrisida"gi Qonun deb yuritiladi)"), which condition (b) could need.
-  **Checked the real effect directly** (not just reasoning about the
-  regexes, the same `extract()`-output-diff method the 2026-12-11/2026-12-03
-  entries used): monkey-patched `_blank_naming_parens()` so it blanks every
-  naming-paren span exactly as today EXCEPT it leaves any
-  `RE_ACT_QUALIFIER`/`RE_STOP_QONUN_BARE` match inside that span untouched
-  (verbatim), blanking only the rest — isolating purely the stop-signal
-  question without reintroducing the already-fixed, already-intentional
-  anchor-blanking effect. Ran `extract()` with real `build_links.py`
-  parameters (`allow_fk_alias`, `is_the_code`, `doc_type`) across all 10,348
-  candidate rows / 19,553 (row, field) pairs, both ways, and diffed the
-  output directly. **0 of 19,553 pairs differ.** Not vacuous — in every one
-  of the 51 reachable cases, either the window containing the naming-paren
-  closes (a different anchor, or end of text) before any Civil-Code clause
-  could be wrongly attributed past it, or a later, un-blanked occurrence of
-  the same signal (a direct-attachment "Qonun N-moddasining", condition (c),
-  needing no qualifier or demonstrative at all) already stops the scan
-  correctly regardless of what the naming paren itself contained. A genuine,
-  checked negative result — shipped as a permanent `verify_transfer.py`
-  guard (70th check) rather than a one-time diagnostic, same precedent as
-  every other measured-zero finding on this list. No extraction change —
-  `citation_extractor.py` untouched (the new check calls its existing public
-  surface plus one narrowly-scoped monkeypatch of its own internal
-  `_blank_naming_parens`, restored in a `finally` so no other code in the
-  same process ever observes it) — so no `build_links.py` re-run and no
-  `corpus.duckdb` change; `link_edge` stays at 10263.
-  `verify_transfer.py`: **VERIFICATION PASSED, 70 checks** (one new), runtime
-  37s→45s (the added full-corpus diff, in line with the cost of comparable
-  existing checks); `citation_extractor.py` self-tests 84/84 (unchanged);
-  `test_transfer_e2e.py` 14/14; `check_fstring_interp.py` 70 calls, 0 new
-  risk (the new check's own `{raw}` interpolation reuses the identical
-  already-verified hardcoded-constant pattern every other query in this file
-  uses); `check_param_arity.py`/`check_sql_bindings.py`/
-  `check_regex_clones.py`/`check_code_clones.py` all re-run clean, no new
-  pair involving today's code; `pyflakes` clean; `bandit` project-wide: 72
-  medium/4 low (76 total, +1) — exactly the new check's own already-accepted
-  hardcoded-literal-interpolation class, not a new risk. No app change
-  needed (no schema/table touched). Fresh container this session — cold
-  start followed the documented `git lfs pull` + `pip install -r
-  requirements.txt` procedure with no surprises; also found and fixed a
-  real git state issue at session start (see this entry's own "Session
-  start" note in the Log) — 2 commits sitting on a detached HEAD, ahead of
-  `main` and never merged into it, the third occurrence of this project's
-  own documented unpushed-commit git issue. Last touched 2026-12-28.** See
-  Log, 2026-12-28, for the full trace.
+- **Extractor rotation — current state: closed the 2026-12-28 entry's own
+  "fresh angle not yet tried" — whether blanking the OTHER 722 self-naming
+  alias tokens' naming parens (Nizom/Qaror/Farmon-shaped words and
+  short-code forms like IPK/FPK, every other code this corpus cites naming
+  itself the same way the Civil Code does) destroys a genuine stop the
+  UNCONDITIONAL `RE_STOP`/`RE_STOP_ABBR` branches would otherwise have fired
+  on, as opposed to the two conditionally-gated branches the 70th check
+  already tested. Of 718 cataloged tokens (same `re_alias_def_`/
+  `re_alias_token_` extraction the alias-flags check already uses, excluding
+  `kodeks*`/MK/SK/OK/GK/FK — already separately tested/handled), **22 are
+  themselves literal `RE_STOP`/`RE_STOP_ABBR` matches**: `Nizom`/`nizom`,
+  `Qonuni`, `Reglament`, `Yoʻriqnoma`/`yoʻriqnoma`, `Konstitutsiya`,
+  `qarori`, and 16 short-code forms (BPK/DTK/DUK/FPK/HKK/IPK/JIK/JPK/MAK/
+  MSK/TIEK/TMEK/TUK/XPK).
+  **First attempt was scoped wrong, caught before shipping**: unblanking ANY
+  `RE_STOP`/`RE_STOP_ABBR` match inside ANY naming-paren span (not scoped to
+  which token the span itself names) found 8/19,553 differing pairs — all 8
+  turned out to be the Civil Code's OWN already-fixed self-naming bug
+  reappearing (every CC naming clause's own alias text literally ends in
+  "kodeksi," a `RE_STOP` word, regardless of excluding `kodeks*`-prefixed
+  TOKENS from the alias catalog — that exclusion only keeps them out of the
+  *count*). Rescoped per-span: only a span whose OWN captured alias token is
+  one of the 22 stays unblanked; every other span, including the Code's own,
+  blanks exactly as today.
+  **Re-ran with real `build_links.py` parameters** across all 10,348
+  candidate rows / 19,553 (row, field) pairs, diffed directly (same
+  `extract()`-output-diff method as the 70th check). **219 (row, field,
+  token) combinations reach a scoped span — not vacuous, spread across 16 of
+  the 22 tokens (dominated by short-code forms: documents citing other
+  procedure codes alongside the Civil Code). 0 of 19,553 pairs differ.**
+  Shipped as a permanent `verify_transfer.py` guard (74th check). No
+  extraction change — `citation_extractor.py` untouched; no `build_links.py`
+  re-run, no `corpus.duckdb` change; `link_edge` stays at 10263.
+  `verify_transfer.py`: **VERIFICATION PASSED, 74 checks** (one new);
+  `citation_extractor.py` self-tests 84/84 (unchanged); `test_transfer_e2e.py`
+  14/14; `check_fstring_interp.py` 70→71 calls, 0 new risk (same
+  hardcoded-constant `{raw}` pattern as every other query); all other ten
+  standalone Cleanup checks re-run clean, no new finding (no new regex/SQL
+  shape introduced); `pyflakes` clean; `bandit` project-wide: 73 medium/4
+  low (77 total, +1) — the new check's own already-accepted
+  hardcoded-literal-interpolation class, same as the 70th check's own +1.
+  No app change needed. Fresh container this session — cold start followed
+  the documented `git lfs pull` + `pip install -r requirements.txt`
+  procedure with no surprises; also fixed a minor git-state issue at
+  session start (local `main` one commit stale, the common harmless
+  direction — `origin/main` was already current, nothing unpushed). Last
+  touched 2026-12-31.** See Log, 2026-12-31, for the full trace.
 
-  **Next Extractor rotation**: the RE_QONUN_SELF/RE_STOP_QONUN_BARE
-  naming-paren missing-stop angle is closed (measured zero, guarded).
-  `RE_STOP_KODEKSNING`'s own analogous question was scoped today too and
-  found vacuous (0 naming-paren spans anywhere contain a bare "kodeksning"
-  match) — not worth a dedicated guard, but worth re-checking if a future
-  corpus update ever introduces one. 2 known_gap items remain open at their
-  own documented single-occurrence scope: `gold_id` 370 ("moddsi" typo),
-  `gold_id` 863 (the `hamda`-second-qism gap) — neither crosses the
+  Prior state (2026-12-28, now superseded by the bullet above — kept as a
+  one-line pointer, full detail in that date's Log entry): checked whether
+  `_blank_naming_parens()`'s space-fill has an analogous missing-stop gap
+  for `RE_QONUN_SELF`/`RE_STOP_QONUN_BARE` specifically (the two
+  conditionally-gated branches) — measured 0/19,553 pairs affected, shipped
+  as the 70th check; also recovered 2 unpushed commits left on a detached
+  HEAD.
+
+  **Next Extractor rotation**: both halves of the naming-paren
+  missing-stop audit family are now closed (conditionally-gated branches via
+  the 70th check, unconditional branches via the 74th) — the whole "does
+  `_blank_naming_parens()`'s space-fill ever destroy a stop, not just create
+  a spurious anchor" question this family has run since 2026-12-03 has no
+  open angle left that's already been scoped. 2 known_gap items remain open
+  at their own documented single-occurrence scope: `gold_id` 370 ("moddsi"
+  typo), `gold_id` 863 (the `hamda`-second-qism gap) — neither crosses the
   project's own fix-vs-defer threshold yet. The uniform gold sampler can be
   redrawn with a fresh `--seed` again (934 records); the novel sampler is
-  still genuinely empty (0/0) and won't move without a real corpus update. A
-  fresh angle not yet tried: this whole audit family (both directions —
-  spurious anchor, missing stop) has only ever looked at naming-paren spans
-  that self-define a CIVIL-CODE-relevant token (Kodeks/FK/Qonun). The
-  2026-12-09 catalog found 722 OTHER distinct self-naming alias tokens
-  corpus-wide (Nizom/Qaror/Farmon/etc., tokens `RE_STOP`'s own case-
-  insensitive bare-word list already treats as unconditional stops) — nobody
-  has checked whether blanking THEIR naming parens destroys a real stop the
-  unconditional `RE_STOP`/`RE_STOP_ABBR` branches would otherwise have fired
-  on elsewhere in the same gap (as opposed to today's conditionally-gated
-  `RE_STOP_QONUN_BARE`/`RE_STOP_KODEKSNING` branches, the only two this
-  family has tested so far). Likely low-value given `_blank_naming_parens()`'s
-  own docstring already shows the UNCONDITIONAL branches have the opposite
-  problem (false stops, not missed ones, which is why they're blanked
-  unconditionally in the first place) — but not yet actually measured for
-  this specific missing-stop direction, so flagged rather than assumed.
+  still genuinely empty (0/0) and won't move without a real corpus update.
+  No fresh angle is queued yet — whoever picks up Extractor rotation next
+  should either redraw a gold batch (the standing fallback) or invent a new
+  angle, per this file's own "backlog is a floor, not a ceiling" convention.
 
 - **Data currency rotation — current state: picked up the 2026-12-26 entry's
   own queued lead — swept `app_hierarchy.py` for OTHER features that
@@ -2276,6 +2251,24 @@ paragraph here.
 ---
 
 ## Log
+
+### 2026-12-31 — Extractor rotation: closed the Active-threads-queued "722 OTHER self-naming alias tokens" missing-stop angle — of 22 tokens that are themselves RE_STOP/RE_STOP_ABBR matches (Nizom/Qonuni/Reglament/Yoʻriqnoma/Konstitutsiya/qarori and 16 short-code forms), blanking their own naming-paren span never changes `extract()`'s real output on 219 reachable (row, field, token) instances — shipped as a permanent guard (74th check); also fixed a local git-state issue at session start (detached HEAD, local `main` one commit stale — no unpushed work, origin/main was already current)
+
+**Session start**: `git status`/`git branch -a` showed `HEAD` detached at `d540ff2`, with the local `main` branch pointer stale at `e10aafb` (one commit behind — the standard "local `main` one session stale" pattern this file documents, not the unsafe ahead-of-`origin/main` direction). `git fetch origin main` confirmed `origin/main` was already at `d540ff2` (the 2026-12-30 entry's own commit had reached the remote fine) and `git log origin/main..HEAD` was empty — nothing unpushed, nothing to recover. Fixed with `git checkout -B main origin/main` rather than a merge (no divergent local commits to preserve) and confirmed `git rev-parse HEAD main origin/main` all print `d540ff2`. Fresh container cold start: `git lfs pull` (both parquets were pointer stubs) then `pip install -r requirements.txt`, no drift. Baseline `python verify_transfer.py`: **VERIFICATION PASSED, 73 checks**.
+
+**Rotation**: Extractor last touched 2026-12-28, Data currency 2026-12-29, Cleanup 2026-12-30 — Extractor is the oldest-touched (and the rotation's own 3-day cycle), so it's next. Read Active threads > Extractor: the 2026-12-28 entry's own "Next Extractor rotation" pointer named a concrete, explicitly-not-yet-measured angle — every naming-paren missing-stop audit so far (70th check) had only tested `RE_STOP_QONUN_BARE`/`RE_STOP_KODEKSNING`, the two CONDITIONALLY-gated branches; nobody had checked whether the SAME blanking destroys a genuine stop for the 2026-12-09 catalog's other 722 self-naming alias tokens, the ones `RE_STOP`'s own UNCONDITIONAL case-insensitive branches (Nizom/Qaror/Farmon-shaped words, or `RE_STOP_ABBR`'s short-code pattern) already treat as an unconditional stop. Flagged "likely low-value... but not yet actually measured," so picked it up to turn the flag into a number rather than leave it assumed.
+
+**Scoped first, cheaply**: of 10,348 candidate rows' three source fields, the same `re_alias_def_`/`re_alias_token_` extraction `verify_transfer.py`'s existing alias-flags check (53rd check) already uses catalogs 718 distinct alias tokens (excluding `kodeks*`-prefixed and MK/SK/OK/GK/FK — both already separately tested/handled). Of those 718, **22 are themselves literal `RE_STOP`/`RE_STOP_ABBR` matches**: `Nizom`/`nizom`, `Qonuni`, `Reglament`, `Yoʻriqnoma`/`yoʻriqnoma`, `Konstitutsiya`, `qarori`, and 16 short-code forms (`BPK`/`DTK`/`DUK`/`FPK`/`HKK`/`IPK`/`JIK`/`JPK`/`MAK`/`MSK`/`TIEK`/`TMEK`/`TUK`/`XPK`) — every other code this corpus cites (criminal, criminal-procedure, civil-procedure, economic, administrative, tax, housing, family, customs codes and their own implementing nizom/yoʻriqnoma/qaror texts) self-names itself the identical "(... <token> deb yuritiladi)" way the Civil Code does.
+
+**First attempt got the scope wrong — caught before shipping, not after.** The obvious implementation — monkeypatch `_blank_naming_parens()` to leave ANY `RE_STOP`/`RE_STOP_ABBR` match inside ANY naming-paren span unblanked — found 8/19,553 (row, field) pairs differing. Inspecting them (not just trusting a non-zero count as a finding) showed every one was the Civil Code's OWN already-fixed self-naming bug reappearing, not a new one: a "(bundan buyon matnda Fuqarolik kodeksi deb yuritiladi)" clause's own alias text literally ends in "kodeksi," a `RE_STOP` word, regardless of excluding `kodeks*`-prefixed TOKENS from the alias catalog — that exclusion only keeps such tokens out of the *count*, it does nothing to stop `RE_STOP` from matching the literal word wherever it physically sits inside a naming-paren span. Unblanking it there reproduces exactly the false-stop-inside-the-Code's-own-naming-clause bug `_blank_naming_parens()`'s docstring already documents (fixed 2026-11-18) — confirms unblanking is wrong for that case, not evidence of a missing-stop gap in the 722-token population this session set out to test.
+
+**Rescoped per-span and re-ran.** Only when a given naming-paren span's OWN captured alias token (the identical extraction the alias-flags check already performs) is itself one of the 22 stop-matching, non-excluded tokens does that specific span's `RE_STOP`/`RE_STOP_ABBR` matches stay unblanked; every other naming-paren span — including the Code's own — blanks exactly as today. Ran `citation_extractor.extract()` with real `build_links.py` parameters (`allow_fk_alias`, `is_the_code`, `doc_type`) across all 10,348 candidate rows / 19,553 (row, field) pairs, both ways, diffed directly — the same `extract()`-output-diff method the 70th check and the 2026-12-11/2026-12-03 entries used. **219 (row, field, token) combinations actually reach a scoped span — not vacuous, spread across 16 of the 22 tokens** (dominated by the short-code forms: documents citing the Criminal Procedure Code, Civil Procedure Code, Economic Procedure Code etc. alongside the Civil Code routinely self-name each in one "(keyingi oʻrinlarda — IPK)"-style clause). **0 of 19,553 pairs differ.**
+
+**Shipped as a permanent `verify_transfer.py` guard (74th check)** rather than a one-time diagnostic, same precedent as the 70th check and every other measured-zero finding on this list — closes the Active-threads flag for good rather than leaving it a standing "likely low-value, unmeasured" caveat. `citation_extractor.py` untouched (the check calls its existing public regexes plus the existing `re_alias_def_`/`re_alias_token_` extraction already defined earlier in `verify_transfer.py` for the 53rd check, monkeypatching only `_blank_naming_parens` for the duration of each probe, restored in a `finally`) — no `build_links.py` re-run, no `corpus.duckdb` rebuild; `link_edge` stays at 10263.
+
+`python verify_transfer.py`: **VERIFICATION PASSED, 74 checks** (one new). `citation_extractor.py` self-tests: **84/84** (unchanged). `test_transfer_e2e.py`: **14/14**. All eleven standalone Cleanup checks re-run: `check_fstring_interp.py` **71 calls** (70→71, the new check's own `{raw}` interpolation reuses the identical already-verified hardcoded-constant pattern every other query in this file uses — no new risk); `check_param_arity.py` 228, `check_sql_bindings.py` 140 — both unchanged (the new check's own query has no `?` placeholder, same shape as the 70th check's); `check_regex_clones.py`/`check_code_clones.py`/`check_constant_literals.py`/`check_dead_columns.py`/`check_dead_views.py`/`check_degenerate_raw_columns.py`/`check_enum_completeness.py`/`check_okoz_sphere_coverage.py` all re-run clean, no new finding (the new check defines no new regex or SQL query shape — it reuses `cx_.RE_STOP`/`cx_.RE_STOP_ABBR`/`cx_.RE_NAMING_PAREN`/`cx_.RE_NAMING_PAREN_CC_DASH`/`re_alias_def_`/`re_alias_token_`, all already defined). `pyflakes verify_transfer.py`: clean. `bandit -r .`: **73 medium/4 low (77 total, +1)** — exactly the new check's own already-accepted hardcoded-literal-SQL-interpolation class, same as the 70th check's own +1. Both apps `py_compile`-checked clean (no schema/table/view/column touched, so no deeper app sanity pass needed). Only `verify_transfer.py` and `DAILY_REVIEW.md` changed.
+
+**Updated Active threads > Extractor** to reflect this as closed; see that section for the current "Next Extractor rotation" pointer (no fresh angle queued yet — this was the last one on record from 2026-12-28, and today's own session didn't surface a new one while scoping or hand-reading the 219 instances, since the result was a clean negative rather than a bug needing a follow-up fix).
 
 ### 2026-12-30 — Cleanup rotation: closed the `band` target_locator corroboration lead (corrected a stale "8 rows" count to 14, found the signal invalid in principle — restarting numbered lists, not a fixable confound), fixed a real stale-bookkeeping drift in this file's own Backlog (the `article_count` item was already closed 2026-12-27 but never marked), and re-applied the 2026-10-19 Active-threads-trim convention that had silently lapsed again (13,610 → 12,807 lines)
 
