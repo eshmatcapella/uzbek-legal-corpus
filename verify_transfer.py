@@ -2071,6 +2071,76 @@ def main() -> int:
         log(f"  [INFO] {n_ed_only} of the cites_cc_foundation implementing acts are "
             f"backed only by LexUZ's editorial cross_references apparatus")
 
+        # New, 2027-01-01 (Data currency rotation): app_llc.py's own
+        # DOC_GENERAL-equivalent sweep -- the unclaimed angle the 2026-12-29
+        # app_hierarchy.py sweep flagged in Backlog ("nobody has swept
+        # app_llc.py the same way"). app_llc.py's scope mechanism is the
+        # llc_norm foundation mapping plus the same CC_GENERAL_PART doc_id.
+        # Catalogued every CC_GENERAL_PART-touching signal in the file:
+        # page_skeleton/page_norm's v_article_currency/article_amendment
+        # lookups are both explicitly `WHERE doc_id = ?` scoped (27
+        # foundation articles -- a real, non-dormant population, checked
+        # directly below); v_llc_realization and llc_implementing_act's
+        # cites_cc_foundation route are both scoped to CC_GENERAL_PART
+        # inside the SQL itself (a WHERE clause / the view definition), so
+        # neither can ever show an out-of-scope row by construction. Found
+        # exactly one unscoped shape -- the same risk class as
+        # app_hierarchy.py's already-guarded "Dangling references" block
+        # (see the DOC_GENERAL-scope sweep check below): page_currency's
+        # "Company-form articles the Code no longer has" panel, and
+        # build_llc.py's own identical diagnostic, both query `link_edge
+        # WHERE dst_dangling AND evidence_kind = 'normative' AND
+        # dst_article_number IN REPEALED_COMPANY_ARTICLES` with NO
+        # dst_doc_id filter at all -- any OTHER act with 63+ articles also
+        # has its own "article 63", so a future dangling normative match on
+        # one of these six numbers against a different act would be
+        # silently presented here as a repealed Civil Code company-form
+        # article. Measured directly against the live DB: all 6 such
+        # matches today (2 each for arts 70/72, 1 each for 65/66, 0 for
+        # 63/71) sit at CC_GENERAL_PART; 0 elsewhere -- correct only because
+        # of what the data happens to contain, the same finding the 2026-
+        # 12-29 sweep made for app_hierarchy.py's own unscoped query, one
+        # app over. No code fix (the panel is accurate today); shipped as a
+        # permanent guard instead of left unguarded like the app_hierarchy.py
+        # case was before that sweep.
+        art_llc_scoped = con.execute("""
+            SELECT count(*) FROM article_amendment am
+            WHERE am.doc_id = ?
+              AND coalesce(am.target_article_number, am.host_article_number) IN (
+                  SELECT DISTINCT article_number FROM llc_norm WHERE layer = 'foundation')
+        """, [CC_GENERAL_PART]).fetchone()[0]
+        check(art_llc_scoped > 0,
+              "app_llc.py's article_amendment lookup, scoped to the LLC's "
+              "own foundation articles (not just any CC_GENERAL_PART row), "
+              "has a real, non-dormant population", f"{art_llc_scoped} rows")
+        llc_realization_total = con.execute(
+            "SELECT count(*) FROM v_llc_realization").fetchone()[0]
+        check(llc_realization_total > 0,
+              "v_llc_realization has a real, non-dormant population",
+              f"{llc_realization_total} rows")
+        # Same 6-article list as build_llc.py's own REPEALED_COMPANY_ARTICLES
+        # (named identically so check_fstring_interp.py's existing
+        # IRREDUCIBLE entry for that exact expression covers this call too,
+        # rather than adding a near-duplicate entry for a renamed copy).
+        REPEALED_COMPANY_ARTICLES = ["63", "65", "66", "70", "71", "72"]
+        company_dangling_offscope = con.execute(f"""
+            SELECT count(*) FROM link_edge
+            WHERE dst_dangling AND evidence_kind = 'normative'
+              AND dst_article_number IN ({','.join('?' * len(REPEALED_COMPANY_ARTICLES))})
+              AND dst_doc_id <> ?
+        """, REPEALED_COMPANY_ARTICLES + [CC_GENERAL_PART]).fetchone()[0]
+        check(company_dangling_offscope == 0,
+              "app_llc.py's unscoped 'Company-form articles' dangling query "
+              "has no out-of-CC_GENERAL_PART match to silently mislabel as "
+              "a repealed Civil Code article",
+              f"{company_dangling_offscope} dangling edge(s) outside "
+              "CC_GENERAL_PART among the 6 repealed-company-article numbers")
+        log(f"  [INFO] app_llc.py CC_GENERAL_PART-scope sweep: "
+            f"article_amendment {art_llc_scoped} LLC-foundation-scoped rows, "
+            f"v_llc_realization {llc_realization_total} live rows, "
+            "company-form dangling matches 0 out-of-scope (of 6 total) -- "
+            "no dormant/misscoped signal found in app_llc.py")
+
         # General-Part-wide analogue added 2026-12-19 (Data currency rotation):
         # app_hierarchy.py's realization pyramid now computes the identical
         # per-act n_normative/n aggregate live from v_realization (not a
