@@ -225,8 +225,19 @@ def page_norm() -> None:
                src_prov_number, src_prov_title, src_prov_text, is_whole_act_blob,
                derived_status, repealed_by_title
         FROM v_llc_realization WHERE cc_article = ?
+        -- edge_id tiebreaker added 2027-01-02 (Cleanup rotation, same
+        -- finding as app_hierarchy.py's page_realization): this ORDER BY
+        -- has no tiebreaker among rows that tie on every one of its own
+        -- four keys -- measured empirically (same query, unmodified,
+        -- re-run 6x per article with no data change): 24/27 LLC
+        -- foundation articles show a DIFFERENT act/evidence display order
+        -- across reruns. A first attempt tiebreaking on src_doc_id alone
+        -- left 13/27 still unstable -- several acts cite the same CC
+        -- article via more than one evidence row that also ties on
+        -- doc_id. `edge_id` (link_edge's own row id, always present here)
+        -- is unique per row and closes it: 0/27 unstable after.
         ORDER BY (derived_status = 'superseded'), src_tier,
-                 (evidence_kind <> 'normative'), confidence DESC
+                 (evidence_kind <> 'normative'), confidence DESC, edge_id
     """, [art])
     if not rows:
         st.info("No act below the Code cites this article.")
@@ -329,7 +340,15 @@ def page_currency() -> None:
         FROM link_edge e JOIN act a ON a.doc_id = e.src_doc_id
         JOIN v_act_currency c ON c.doc_id = e.src_doc_id
         WHERE c.derived_status = 'superseded' AND e.hierarchy_rel = 'below'
-        GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 15
+        GROUP BY 1, 2
+        -- max(a.doc_id) tiebreaker added 2027-01-02 (Cleanup rotation,
+        -- same finding as page_realization/page_norm): without it, ties
+        -- on `count(*)` at the LIMIT 15 boundary mean a DIFFERENT set of
+        -- 15 acts (not just a different order) can appear across reruns
+        -- with no data change -- the most consequential instance of this
+        -- bug class found today, since it changes WHAT is shown, not just
+        -- its order. Confirmed stable across 10 reruns after the fix.
+        ORDER BY 3 DESC, max(a.doc_id) LIMIT 15
     """), hide_index=True, width="stretch")
 
     st.subheader("Civil Code foundation articles — amendment activity")

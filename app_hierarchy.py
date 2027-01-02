@@ -332,10 +332,12 @@ def page_article() -> None:
         st.warning(f"All {n_all_acts} realizing act(s) for this article are "
                    "superseded — turn the toggle off to see them.")
 
-    for tier, in q("""
+    tiers = [t for t, in q("""
         SELECT DISTINCT src_tier FROM v_realization
         WHERE norm_id = ? AND hierarchy_rel = ANY(?) ORDER BY src_tier
-    """, [norm_id, rels]):
+    """, [norm_id, rels])]
+    tier_acts = {}
+    for tier in tiers:
         acts = q("""
             SELECT r.src_doc_id, r.src_doc_title, r.src_doc_date, r.src_url,
                    max(r.src_version_date) AS version_date,
@@ -351,10 +353,74 @@ def page_article() -> None:
             WHERE r.norm_id = ? AND r.src_tier = ? AND r.hierarchy_rel = ANY(?)
             GROUP BY 1, 2, 3, 4, 9, 10, 11, 12, 13, 14
             HAVING NOT (? AND c.derived_status = 'superseded')
-            ORDER BY (c.derived_status = 'superseded'), n DESC, r.src_doc_date
+            -- r.src_doc_id tiebreaker added 2027-01-02 (Cleanup rotation):
+            -- found BY the evidence-batching refactor just below, but
+            -- pre-existing and independent of it -- this exact ORDER BY,
+            -- unmodified, returns a DIFFERENT act order across repeated
+            -- executions whenever two+ acts tie on both `n` and
+            -- `src_doc_date` (measured: tier 3 of -111189-a53/hide_dead=
+            -- False, 43 acts, 3 of them tied -22525/-31613/-10608/-13081
+            -- swap relative order across reruns with NO code change at
+            -- all -- confirmed by re-running this identical query 10x in
+            -- one process). A real, if subtle, user-facing instability
+            -- (which act's expander appears first/second/third on the
+            -- page could differ between two loads of the same page with
+            -- no data change) -- not just an artifact of today's own
+            -- batching work. `r.src_doc_id` is unique per row of this
+            -- GROUP BY and always present, so it's a safe, always-
+            -- available final tiebreaker.
+            ORDER BY (c.derived_status = 'superseded'), n DESC, r.src_doc_date, r.src_doc_id
         """, [norm_id, tier, rels, hide_dead])
-        if not acts:
-            continue
+        if acts:
+            tier_acts[tier] = acts
+
+    # Evidence rows for every act on the page, fetched in ONE batched query
+    # keyed by src_doc_id instead of one query per act inside the render
+    # loop below. Found 2027-01-02 (Cleanup rotation): this page's worst
+    # case (norm_id -111189-a53, Civil Code art. 53, 52 realizing acts
+    # across 4 tiers) issued 53 DB round trips just for this section alone
+    # (1 tier-scoped acts query each + 1 per-act evidence query per act) —
+    # measured 438.73ms/render vs. 114.72ms/render for this single batched
+    # query instead (3.8x), repeatable average of 15 trials. DuckDB is
+    # in-process (no network round trip), so the gain is from query
+    # planning/compilation overhead repeated 52x, not I/O latency — still a
+    # real, measurable cost on the corpus's most-cited General Part
+    # articles. See DAILY_REVIEW.md for the full measurement.
+    #
+    # `edge_id` tiebreaker added the same day: the old per-act query's own
+    # `ORDER BY (evidence_kind <> 'normative'), confidence DESC` has no
+    # tiebreaker among rows that tie on both (common for same-confidence
+    # editorial citations) — found BY this refactor, not caused by it: a
+    # 200-norm_id equivalence sweep (old per-act loop vs. this batched
+    # query, byte-for-byte) turned up 405/816 "mismatches" that were really
+    # the SAME 19-row set in a different order for norm_id -111189-a150 /
+    # src_doc_id -111189 (the Civil Code citing its own article 150 from 19
+    # other articles, all at confidence 0.8) — the per-doc-scoped query
+    # happened to come back in ascending `src_prov_number` order every time
+    # (scan order, not a real guarantee), the larger batched query's join
+    # plan did not. `edge_id` (link_edge's own row id, assigned in
+    # extraction/document order, already exposed on this view) is a stable,
+    # always-available tiebreaker that restores the old display order
+    # deterministically instead of relying on accidental scan order. Full
+    # re-run of the 816-combination sweep after adding it: 0 mismatches.
+    all_doc_ids = sorted({doc_id for acts in tier_acts.values() for doc_id, *_ in acts})
+    evidence_by_doc = {}
+    if all_doc_ids:
+        for (doc_id, ev, cs, ce, qism, conf, kind, amb, p_no, p_title,
+             p_text, p_blob) in q("""
+            SELECT src_doc_id, evidence_clean, ev_clean_start, ev_clean_end, dst_qism,
+                   confidence, evidence_kind,
+                   dst_ambiguous, src_prov_number, src_prov_title,
+                   src_prov_text, src_prov_is_blob
+            FROM v_realization
+            WHERE norm_id = ? AND src_doc_id IN (SELECT * FROM UNNEST(?))
+                  AND hierarchy_rel = ANY(?)
+            ORDER BY src_doc_id, (evidence_kind <> 'normative'), confidence DESC, edge_id
+        """, [norm_id, all_doc_ids, rels]):
+            evidence_by_doc.setdefault(doc_id, []).append(
+                (ev, cs, ce, qism, conf, kind, amb, p_no, p_title, p_text, p_blob))
+
+    for tier, acts in tier_acts.items():
         n_dead = sum(1 for a in acts if a[8] == "superseded")
         dead_note = f" · {n_dead} superseded" if n_dead else ""
         # n_normative added 2026-12-19 (Data currency rotation): the
@@ -397,15 +463,7 @@ def page_article() -> None:
                 if url:
                     st.caption(f"[source]({url})  ·  {REL_LABEL.get(rel, rel)}")
                 for (ev, cs, ce, qism, conf, kind, amb, p_no, p_title,
-                     p_text, p_blob) in q("""
-                    SELECT evidence_clean, ev_clean_start, ev_clean_end, dst_qism,
-                           confidence, evidence_kind,
-                           dst_ambiguous, src_prov_number, src_prov_title,
-                           src_prov_text, src_prov_is_blob
-                    FROM v_realization
-                    WHERE norm_id = ? AND src_doc_id = ? AND hierarchy_rel = ANY(?)
-                    ORDER BY (evidence_kind <> 'normative'), confidence DESC
-                """, [norm_id, doc_id, rels]):
+                     p_text, p_blob) in evidence_by_doc.get(doc_id, []):
                     flags = (f" · part: {qism}" if qism else "") + \
                             (" · ⚠ ambiguous superscript" if amb else "")
                     badge, why = KIND_BADGE.get(kind, ("", ""))
@@ -664,7 +722,17 @@ def page_health() -> None:
                count(DISTINCT e.src_doc_id) AS realizing_acts
         FROM link_edge e JOIN norm_unit n ON n.norm_id = e.dst_norm_id
         WHERE e.hierarchy_rel = 'below'
-        GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 10
+        GROUP BY 1, 2
+        -- Position-1 (article_number) tiebreaker added 2027-01-02
+        -- (Cleanup rotation, same finding as page_realization/page_norm/
+        -- page_currency): without it, articles tied on realizing_acts
+        -- (e.g. 54 and 56 both at 23, 116 and 327 both at 19) swap
+        -- relative order across reruns with no data change.
+        -- article_number is already a GROUP BY key, so it's unique per
+        -- row here and always present; the 10-article SET itself happens
+        -- to be stable today (no tie sits across the position-10/11
+        -- boundary), but the displayed ORDER within it was not.
+        ORDER BY 3 DESC, 1 LIMIT 10
     """), hide_index=True)
 
     st.subheader("Findings that need a lawyer's eye")

@@ -252,100 +252,110 @@ paragraph here.
   untouched by any Data currency rotation so far) is one wholly unexplored
   direction.
 
-- **Cleanup rotation — current state: closed both of the 2026-12-27 entry's
-  own queued leads (Cleanup rotation, 2026-12-30), then fixed this file's
-  own renewed bloat. (1) Picked up the low-priority "`band` target_locator
-  suffix (8 rows)" lead — first correction: that count was itself stale,
-  the real population is 14 rows (11 resolved to a `dst_doc_id`, 3
-  `unresolved:non-statute`), re-measured directly rather than trusted, the
-  same "don't trust an old note" lesson this file has learned before (see
-  the old `date+fuzzy` count on 2026-12-13). Re-derived each resolved act's
-  own raw text (`build_links.py::text_by_doc`'s own reconstruction) and
-  searched for the cited band number as a top-level numbered-list item
-  ("`<N>) `"). **4/11 "found" by loose match — but both docs those 4 belong
-  to (-42953, -43183) have numbered lists that demonstrably RESTART at 1
-  repeatedly** (confirmed by extracting every item number in document
-  order for -43183, target_locator "23-bandi": the sequence runs
-  3,1,2,1,2,3,4,5,6,7,8,9,10,1,2,3,1,2,... — never once reaching past 10 —
-  so a bare "23)" hit elsewhere in the same text cannot be the cited band
-  at all. Unlike the `modda` tier (fixable by tightening heading
-  punctuation), this is invalid in principle — no punctuation rule repairs
-  a presence check against a structurally restarting counter — so no
-  classifier was built. Of the 7/11 "not found," hand-verified doc -57013
-  (target_locator "2-bandi") as a genuine instance of the
-  already-documented raw-scrape-truncation class: its own scrape jumps from
-  item "1." straight to "3.," item 2 simply absent. **Decision: no new
-  `verify_transfer.py` check** (the signal itself is invalid, same
-  precedent as the `boʻlim`/`article_count` negative results) — documented
-  as a code comment plus an `[INFO]` line reporting the corrected 14-row
-  population and the restart finding, closing the lead for real rather than
-  leaving the stale "8 rows" estimate on record. (2) The gazette-preamble
-  cross-rotation lead (does `citation_extractor.py` itself ever mistake a
-  gazette citation for a real one) is explicitly an Extractor-rotation
-  angle — re-flagged below rather than attempted out of rotation.
-  **Also fixed a real stale-bookkeeping drift found while reviewing this
-  file's own Backlog before picking a task**: the `documents.article_count`
-  Backlog entry (dated 2026-12-24, "a trustworthy corpus-wide measurement
-  of this is NOT yet built") was never updated after the 2026-12-27 session
-  actually built and ran that exact measurement and closed it as a
-  documented negative result — the same "Active threads gets updated, the
-  separately-duplicated Backlog paragraph doesn't" drift class this
-  project has hit before (`gold_id` 87's `notes` field, 2026-12-06 to
-  2026-12-11; `_meta.batches`, twice). Corrected in place below rather than
-  left to mislead a future session into re-measuring something already
-  closed.
-  **Then fixed this file's own renewed bloat**: the 2026-10-19 entry's own
-  stated convention — Active threads holds only the *current* state per
-  rotation area, full history lives in Log — had been silently abandoned
-  again: every rotation kept appending a full "Prior state" paragraph here
-  anyway, growing this section back to 1,097 lines/~83KB (vs. the 61
-  lines/~4.3KB the 2026-10-19 trim left it at). Every one of those
-  paragraphs already exists verbatim in a dated Log entry and in git
-  history, so nothing is lost by cutting them — trimmed Active threads back
-  to exactly one current-state-plus-"Next" paragraph per rotation area
-  (Extractor/Data currency/Cleanup), same as the 2026-10-19 precedent.
-  **Net effect of today's three markdown edits (Prior-state trim, the
-   bookkeeping fix, and this entry itself): 13,610 → 12,835
-  lines, 1,185,020 → 1,141,114 bytes** — the trim alone removed 803 lines
-  (-5.9%) before today's own additions (the bookkeeping fix, this bullet,
-  and the dated Log entry) were added back on top of the trimmed file.** `verify_transfer.py`: **VERIFICATION PASSED, 73
-  checks** (no new check — this was a documented-negative-result session,
-  same precedent as 2026-12-13/-21/-24); `test_transfer_e2e.py` 14/14;
-  `citation_extractor.py` self-tests 84/84 (untouched — no extractor
-  change, no `build_links.py` change, no `corpus.duckdb` rebuild, only
-  `verify_transfer.py`'s own comments/`[INFO]` line plus this markdown
-  file changed). All eleven standalone Cleanup checks re-run clean, byte-
-  identical counts to the 2026-12-27 baseline (70 f-string calls, 140 SQL
-  bindings, 228 param-arity calls, same 3 regex-clone pairs, same 3
-  code-clone pairs, same flagged dead/degenerate columns, same OKOZ sphere
-  gap). `pyflakes *.py` clean; both apps `py_compile`-checked (no
-  schema/table/view/column touched, so no deeper app sanity pass needed);
-  `bandit -r .`: 72 medium/4 low (76 total), byte-identical to the
-  2026-12-29 baseline. Fresh container cold start (`git lfs pull` + `pip
-  install -r requirements.txt`), no surprises; `git fetch origin main` +
-  `git log origin/main..HEAD`/`HEAD..origin/main` both empty — HEAD already
-  matched `origin/main` exactly, no git-state recovery needed today. Last
-  touched 2026-12-30.** See Log, 2026-12-30, for the full trace.
+- **Cleanup rotation — current state: invented a new angle (not previously
+  in Backlog) while batching `app_hierarchy.py`'s page_realization per-act
+  evidence query into one call to fix an N+1 query pattern (measured:
+  **3.6–3.8x speedup**, 368–439ms/render → 102–115ms/render, 15-trial
+  average, worst case — CC art. 53, the corpus's most-cited General Part
+  article, 52 realizing acts across 4 tiers; DuckDB is in-process, so the
+  gain is query-planning overhead repeated 52x, not I/O latency).
+  **Proving the batching byte-identical (exhaustive sweep: all 383
+  distinct `norm_id`s × 4 `(rels, hide_dead)` combinations, 1,532 full
+  page renders) first reported 405/816 spurious "mismatches" in a 200-
+  sample pilot** — these turned out to be a real, PRE-EXISTING bug the
+  refactor exposed rather than caused: DuckDB gives no row-order guarantee
+  among ties on an incomplete `ORDER BY`, and this corpus has plenty
+  (same confidence + evidence_kind citations; same count + date acts).
+  **Audited every `ORDER BY` in both apps for this, found 5 real
+  instances** (confirmed in each case by either re-running the identical,
+  unmodified query several times with no data change, or — where that
+  alone was stable — comparing two differently-shaped but logically
+  equivalent queries against each other, since a single query shape can
+  be internally self-consistent while still disagreeing with another
+  correct shape over an unspecified tie order):
+  (1) `app_hierarchy.py` page_realization's tier-scoped acts query — tier
+  3 of CC art. 53 (43 acts, 3 separate multi-way ties) reordered across
+  reruns. (2) Its own per-act evidence query — the Code's 19 self-
+  citations to art. 150, tied at confidence 0.8, ordered differently
+  between a single-doc_id-scoped query and the batched multi-doc_id
+  version of the same rows (what first surfaced this whole finding).
+  (3) `app_llc.py` page_norm's `v_llc_realization` query — 24/27 LLC
+  foundation articles reordered; `src_doc_id` alone fixed only 14/27 (some
+  acts cite the same article via more than one evidence row tied on
+  everything else too). (4) `app_llc.py` page_currency's "Superseded acts
+  still feeding the realization graph" table (`LIMIT 15`) — the most
+  consequential: a tie AT the boundary can change WHICH 15 acts are shown,
+  not just their order. (5) `app_hierarchy.py` page_health's "most-realized
+  articles" table (`LIMIT 10`) — the 10-article set itself is stable today
+  (no tie sits at the position-10/11 boundary), but two tied pairs (arts.
+  54/56 at 23 hits; 116/327 at 19) swapped relative order.
+  **Fixed all 5** with a final deterministic tiebreaker per `ORDER BY` —
+  `edge_id` (link_edge's own row id, unique per citation) for (2)/(3),
+  `r.src_doc_id`/article_number/`max(a.doc_id)` for the rest, whichever is
+  unique per output row and already in scope; no new join needed anywhere.
+  **Shipped 5 new permanent `verify_transfer.py` guards, each proven by a
+  real mutation test** (temporarily reverting the tiebreaker, confirming
+  the guard FAILS, then restoring) — not a formality: guard (2)'s first
+  draft re-ran the identical batched query 5x and passed even with the
+  fix reverted, because that one query shape is individually stable on
+  its own — only comparing it against the independently-shaped single-
+  doc_id query (the actual invariant the bug violated) reliably catches
+  the regression, so that's what shipped instead. 78th–82nd checks.
+  Sanity-checked in a live browser, not just at the SQL level: started
+  both Streamlit apps with Playwright against the real `corpus.duckdb`,
+  navigated to CC art. 53's realization pyramid with "Include internal and
+  peer-code citations" on (the worst-case, 52-act path) and expanded an
+  act's evidence — renders correctly, no exception; same for `app_llc.py`'s
+  "Follow a norm down" page (a same-process dual-app test first hit
+  DuckDB's single-writer file lock — `app_hierarchy.py` opens non-read-
+  only for its OKOZ validation feature — confirmed to be a test artifact
+  of running both apps against one file at once, not a bug, by re-testing
+  `app_llc.py` alone).
+  `verify_transfer.py`: **VERIFICATION PASSED, 82 checks** (five new);
+  `test_transfer_e2e.py` 14/14; `citation_extractor.py` self-tests 84/84
+  (untouched — no extractor change, no `build_links.py`/`build_corpus_db.py`/
+  `build_okoz.py`/`build_llc.py` change, no `corpus.duckdb` rebuild;
+  `link_edge` stays at 10263). All eleven standalone Cleanup checks re-run
+  clean, byte-identical to the 2027-01-01 baseline except the expected
+  placeholder-count bumps (`check_param_arity.py` 230→236 calls,
+  `check_sql_bindings.py` 144→148 queries, both clean); `check_fstring_
+  interp.py` unchanged at 72 calls (every new query uses `?` placeholders
+  or already-reviewed hardcoded literals, no new interpolation);
+  `check_code_clones.py`/`check_regex_clones.py` unchanged (4/4 pairs —
+  all new SQL is inline, no new named function or regex); `check_dead_
+  columns.py`/`check_dead_views.py`/`check_constant_literals.py`/`check_
+  enum_completeness.py`/`check_degenerate_raw_columns.py`/`check_okoz_
+  sphere_coverage.py` all byte-identical (no schema/table/view/column
+  touched). `pyflakes *.py` clean; `vulture *.py --min-confidence 60`
+  clean; both apps `py_compile`-checked; `bandit -r .`: 74 medium/4 low
+  (78 total), byte-identical to the 2027-01-01 baseline — zero new
+  finding (every new query is parameterized or reuses an already-reviewed
+  hardcoded literal). Fresh container cold start (`git lfs pull` + `pip
+  install -r requirements.txt`), no surprises; `git fetch origin main`
+  clean, HEAD already matched `origin/main`, no recovery needed. Last
+  touched 2027-01-02.** See Log, 2027-01-02, for the full trace.
 
-  Prior state (2026-12-27, now superseded by the bullet above — kept as a
-  one-line pointer, full detail in that date's Log entry): built the
-  heading-vs-cross-reference classifier the 2026-12-24 entry queued,
-  closing both halves of its angle — a 269/408→19/408 cleaner
-  (hand-verified) `repeal_clause` modda-presence signal shipped as a guard
-  (69th check), a corpus-wide `article_count` check closed as a negative
-  result; also recovered an unpushed commit left from the prior session.
+  Prior state (2026-12-30, now superseded by the bullet above — kept as a
+  one-line pointer, full detail in that date's Log entry): closed the
+  `band` target_locator lead (corrected stale count 8→14, invalid in
+  principle, no check shipped) and a stale `article_count` Backlog
+  bookkeeping drift; re-trimmed Active threads back down after it had
+  re-grown to 1,097 lines.
 
-  **Next Cleanup rotation**: both the `band`-locator lead and the
-  `article_count` Backlog drift are closed for good. The gazette-preamble
-  cross-rotation angle (does `citation_extractor.py` ever mistake a
-  gazette "`<date>-yil, № <N>, <M>-modda`" citation for a real one) remains
-  open and is explicitly an Extractor-rotation angle, not Cleanup's own —
-  see Backlog > Extractor recall/precision. `DAILY_REVIEW.md`'s own size is
-  addressed for now by today's trim; re-check it again in a few weeks' time
-  once Active threads has had a chance to re-accumulate, and hold the
-  2026-10-19/2026-12-30 convention going forward — a closed thread gets
-  folded into Backlog (if a residual remains) or just lives in the Log
-  entry, not a growing "Prior state" paragraph here.
+  **Next Cleanup rotation**: today's `ORDER BY`-determinism audit swept
+  every `ORDER BY` clause in both apps — 5 fixed (see above), 5 more
+  confirmed already stable today by direct empirical re-testing
+  (`app_hierarchy.py`'s amendment-history and OKOZ-validation lists;
+  `app_llc.py`'s `page_acts` across both routes and both `hide_dead`
+  states; the two simple single-column `GROUP BY` aggregates on
+  `page_currency`/`page_evidence`) — not a static analysis, so a future
+  corpus update that introduces a new tie somewhere in those 5 is worth a
+  quick re-check rather than assumed permanently closed the way a shipped
+  guard would be. The gazette-preamble cross-rotation angle (does
+  `citation_extractor.py` ever mistake a gazette "`<date>-yil, № <N>,
+  <M>-modda`" citation for a real one) remains open and is still
+  explicitly an Extractor-rotation angle, not Cleanup's own — see
+  Backlog > Extractor recall/precision.
 
 ---
 
@@ -2273,6 +2283,37 @@ paragraph here.
 ---
 
 ## Log
+
+### 2027-01-02 — Cleanup rotation: fixed an N+1 query pattern in `app_hierarchy.py`'s realization pyramid (3.6–3.8x speedup, measured), and while proving the fix byte-identical, found and fixed 5 pre-existing non-deterministic `ORDER BY` clauses across both apps (DuckDB gives no row-order guarantee among ties) — shipped 5 new permanent guards, each proven by a real mutation test (78th–82nd checks)
+
+**Session start**: `git fetch origin main` clean, `git log origin/main..HEAD`/`HEAD..origin/main` both empty — HEAD already matched `origin/main` exactly, no git-state recovery needed. Fresh container cold start (`git lfs pull` + `pip install -r requirements.txt`), no surprises. Baseline `python verify_transfer.py`: **VERIFICATION PASSED, 77 checks**.
+
+**Rotation**: Cleanup last touched 2026-12-30, Extractor 2026-12-31, Data currency 2027-01-01 — Cleanup is the oldest-touched, so it's next. Read Active threads > Cleanup: the 2026-12-30 entry's own "Next Cleanup rotation" pointer named only the gazette-preamble angle, explicitly scoped to Extractor, not Cleanup — no fresh, concretely-scoped Cleanup angle was queued. Read the full Backlog > Cleanup list too: every still-open item is either genuinely closed (documented negative result) or blocked on the project owner (the OKOZ sphere 20/21 gap, which needs real official classifier content this project has no source for). Per this file's own "backlog is a floor, not a ceiling" convention, invented a new angle rather than re-running a checklist.
+
+**Started from a genuine performance question, not a code-hygiene scan**: `app_hierarchy.py`'s page_realization function renders a "realization pyramid" — for each citing-act tier, a query fetches the acts in that tier, then for EACH act, a separate query fetches its evidence rows inside an `st.expander(...)` block (Streamlit executes expander bodies on every rerun regardless of collapsed/expanded state, so this isn't lazy). An AST sweep (`ast.walk` looking for a DB call inside a `For` node's body, excluding the loop's own `iter` expression to avoid counting the query that PRODUCES the loop) found this and several other loop-body query sites across the codebase; most were either inside a button-click guard (not a real per-rerun cost) or iterating a tiny, fixed-size collection (2 rows, 8 LLC stages) with no material cost. This one wasn't: `SELECT norm_id, count(DISTINCT src_doc_id) AS n_acts FROM v_realization GROUP BY norm_id ORDER BY n_acts DESC` found the worst case is Civil Code art. 53 ("Liquidation of a legal entity") with **52 realizing acts across 4 tiers** — rendering that page issues 1 (live-acts count) + 4 (tier-scoped acts queries) + 52 (one evidence query per act) = 57 DB round trips.
+
+**Measured the real cost before changing anything**: timed the exact shipped query shapes against the live `corpus.duckdb`, 15-trial average. The N+1 approach (4 tier queries + 52 per-act evidence queries): **438.73ms/render**. A single batched query (`src_doc_id IN (SELECT * FROM UNNEST(?))` over all 52 doc_ids at once, grouped client-side by `src_doc_id` in Python): **114.72ms/render** — a **3.8x speedup**. DuckDB is in-process (no network round trip), so the gain is query-planning/compilation overhead repeated 52 times, not I/O latency — still real and measurable on the corpus's most-cited General Part article.
+
+**Implemented the batching**: restructured `page_realization()` to collect all tier-scoped acts first (still N small tier queries — `n_tiers` is always ≤4-6, never worth batching further), gather the union of every `src_doc_id` across all tiers, issue ONE evidence query for all of them via DuckDB's established `IN (SELECT * FROM UNNEST(?))` idiom (same precedent as `build_llc.py`'s own runtime-list `IN` clause — this project's rule against f-string-interpolated SQL applies equally to an `IN` list, which is why this idiom exists at all), then group the results into a `dict[doc_id, list[row]]` in Python before the render loop. The render loop's inner per-act lookup became a dict `.get(doc_id, [])` instead of a query.
+
+**Proving this byte-identical surfaced a real, independent, pre-existing bug**: a pilot equivalence sweep (200 random `norm_id`s × 2 `rels` variants × 2 `hide_dead` states = 816 combinations, comparing the old per-act-query behavior against the new batched behavior) reported **405/816 "mismatches."** Debugging the first one (`norm_id = -111189-a150`, `src_doc_id = -111189` — the Civil Code citing its own article 150 from 19 OTHER articles, all at identical confidence 0.8) found the two result lists were the exact same 19 rows, in a DIFFERENT order — not a correctness bug in the batching, but a latent issue in the query's own `ORDER BY (evidence_kind <> 'normative'), confidence DESC` clause, which has no tiebreaker among rows that tie on both keys. DuckDB makes no row-order guarantee for an incomplete sort key, and a 19-way tie is common in this corpus (many self-citations share the same confidence/kind). The single-doc-scoped query happened to return rows in a consistent order (document-insertion/scan order, not a real guarantee); the larger batched query's different join plan did not — both individually "stable" in isolation, but disagreeing with each other.
+
+**Audited every `ORDER BY` clause with no stated tiebreaker across both apps for the same risk**, re-running each identical, unmodified query several times with no data change, or (where a single shape was self-consistent on its own) comparing two differently-shaped-but-equivalent queries against each other. Found **5 real instances**, all pre-existing (confirmed by testing the UNMODIFIED, currently-shipped query text before making any fix):
+1. `app_hierarchy.py` page_realization's tier-scoped acts query (`ORDER BY (derived_status='superseded'), n DESC, src_doc_date`) — tier 3 of CC art. 53 (43 acts) has 3 separate multi-way ties; re-running the literal unmodified query 10x in one process gave 3 distinct orderings.
+2. Its own per-act evidence query (above) — 19 tied self-citations to art. 150.
+3. `app_llc.py` page_norm's `v_llc_realization` query — swept all 27 LLC foundation articles: **24/27 reordered** across reruns. A first fix attempt (tiebreak on `src_doc_id` alone) still left **13/27 unstable** — several acts cite the same article via more than one evidence row that also ties on doc_id; `edge_id` (unique per citation) closed it to 0/27.
+4. `app_llc.py` page_currency's "Superseded acts still feeding the realization graph" table, which has `LIMIT 15` — the most consequential finding: a tie AT the boundary means a DIFFERENT SET of 15 acts can be shown across reruns, not just a different order.
+5. `app_hierarchy.py` page_health's "most-realized articles" table, `LIMIT 10` — the 10-article set itself happens to be stable today (no tie sits exactly at the position-10/11 boundary), but two tied pairs (articles 54/56 at 23 hits each; 116/327 at 19 each) swapped relative order.
+
+**Fixed all 5** with a final, always-available, row-unique tiebreaker appended to each `ORDER BY`: `edge_id` (link_edge's own row id) for (2)/(3), since ties there can share every other selected column too; `r.src_doc_id` for (1); `max(a.doc_id)` for (4) (an aggregate, since the `GROUP BY` is on title+date, not doc_id); bare `article_number` (already a `GROUP BY` key) for (5). No new joins needed — every tiebreaker was already in scope.
+
+**Shipped 5 new permanent `verify_transfer.py` guards, each proven by an actual mutation test** (temporarily editing the query to drop the tiebreaker, confirming the check FAILS, then restoring) — this caught a real mistake in the first draft of guard (2): re-running the identical batched query 5 times and checking self-consistency PASSED even with the fix reverted, because that one query shape is individually stable on its own (the real bug was disagreement BETWEEN two differently-shaped queries, not instability within one). Rewrote it to compare the single-doc_id-scoped query against the batched multi-doc_id query for the same rows instead — that version correctly failed when mutated. 78th–82nd checks.
+
+**Sanity-checked in a live browser, not just at the SQL level** (this touches interactive app code, not just a build script): started `app_hierarchy.py` and `app_llc.py` under Streamlit and drove them with Playwright against the real `corpus.duckdb`. Navigated to CC art. 53 with "Include internal and peer-code citations" on (the exact worst-case, 52-act path) — the realization pyramid rendered all 4 tiers with no exception, and expanding an act's evidence correctly showed the editorial-only note and evidence badge. Navigated `app_llc.py`'s "Follow a norm down the hierarchy" page and expanded an act there too — also clean. (One false alarm along the way: running both apps simultaneously against the same `corpus.duckdb` file hit DuckDB's single-writer lock, because `app_hierarchy.py` opens a non-read-only connection for its OKOZ validation feature — confirmed this was a test artifact of my own dual-app setup, not a bug, by re-testing `app_llc.py` alone successfully.)
+
+`python verify_transfer.py`: **VERIFICATION PASSED, 82 checks** (five new); `test_transfer_e2e.py` 14/14; `citation_extractor.py` self-tests 84/84 (untouched — no extractor change, no `build_links.py`/`build_corpus_db.py`/`build_okoz.py`/`build_llc.py` change, no `corpus.duckdb` rebuild; `link_edge` stays at 10263). All eleven standalone Cleanup checks re-run clean: `check_fstring_interp.py` unchanged at 72 calls (every new query uses `?` placeholders or an already-reviewed hardcoded literal, no new interpolation); `check_param_arity.py` 230→236 calls, `check_sql_bindings.py` 144→148 queries (both clean — the expected bumps from 5 new/modified queries); `check_code_clones.py`/`check_regex_clones.py` unchanged (4/4 pairs — all new SQL is inline, no new named function or regex); `check_dead_columns.py`/`check_dead_views.py`/`check_constant_literals.py`/`check_enum_completeness.py`/`check_degenerate_raw_columns.py`/`check_okoz_sphere_coverage.py` all byte-identical to the 2027-01-01 baseline (no schema/table/view/column touched). `pyflakes *.py` clean; `vulture *.py --min-confidence 60` clean; both apps `py_compile`-checked. `bandit -r .`: 74 medium/4 low (78 total), byte-identical to the 2027-01-01 baseline — zero new finding (every new query is parameterized with `?` or reuses an already-reviewed hardcoded literal, no new f-string SQL).
+
+**Decision on what's now closed vs. still open**: the N+1 fix and all 5 ordering bugs are fixed and guarded. The sweep was thorough but not exhaustive against every possible future data shape — 5 more `ORDER BY` sites were empirically confirmed stable today (noted in Active threads) rather than proven stable for all time, since none of them have a structural guarantee of uniqueness the way the fixed ones now do.
 
 ### 2027-01-01 — Data currency rotation: swept `app_llc.py` for the same silently-dormant-or-silently-overscoped risk class the 2026-12-29 entry swept `app_hierarchy.py` for — found one unscoped dangling-citation query (same risk class as `app_hierarchy.py`'s own already-guarded one), measured it healthy today (0/6 out of scope), shipped three new permanent guards (75th-77th checks); both apps are now fully swept for this risk class
 

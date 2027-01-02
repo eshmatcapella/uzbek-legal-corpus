@@ -2327,6 +2327,138 @@ def main() -> int:
             "dangling edges 0 out-of-scope (of 24 total) -- "
             "v_qism_void_citation remains the only dormant signal found")
 
+        # Found 2027-01-02 (Cleanup rotation), while batching
+        # app_hierarchy.py's page_realization per-act evidence query into
+        # one call: NEITHER that page's own tier-scoped acts query, nor its
+        # per-act evidence query, nor app_llc.py's page_norm realization
+        # query, had a tiebreaker that uniquely determines row order -- so
+        # a group of rows tied on every stated ORDER BY key could render in
+        # a DIFFERENT order across two loads of the exact same page with NO
+        # data change at all (DuckDB makes no row-order guarantee among
+        # ties, and this corpus has plenty: same confidence+evidence_kind
+        # citations, same count+date acts). Measured empirically by
+        # re-running each UNMODIFIED query several times in one process:
+        # app_hierarchy.py's tier-3 acts for Civil Code art. 53 (43 acts,
+        # several 3-way ties on count+date) reordered across reruns;
+        # app_llc.py's page_norm realization rows reordered for 24/27 LLC
+        # foundation articles (src_doc_id alone wasn't enough for 13/27 of
+        # those -- several acts cite the same CC article via more than one
+        # evidence row that also ties on doc_id). Fixed by adding a final
+        # `edge_id` (unique per citation; `r.src_doc_id` for the acts-level
+        # query, which has no edge_id in scope) tiebreaker to each of the
+        # three ORDER BY clauses. Re-run here on the same worst cases found
+        # above, asserting repeated executions now agree byte-for-byte --
+        # this is what would have caught either bug before it shipped, and
+        # what catches a regression if a future edit drops the tiebreaker.
+        acts_tier3_runs = [tuple(con.execute("""
+            SELECT r.src_doc_id, r.src_doc_title, r.src_doc_date, r.src_url,
+                   max(r.src_version_date) AS version_date,
+                   count(DISTINCT r.edge_id) AS n,
+                   count(DISTINCT r.edge_id) FILTER (WHERE r.evidence_kind = 'normative')
+                                                       AS n_normative,
+                   max(r.hierarchy_rel) AS rel,
+                   c.derived_status, c.repealed_by_title,
+                   p.n_voided, p.locators, p.last_voided_on, p.last_voided_by_title
+            FROM v_realization r
+            LEFT JOIN v_act_currency c ON c.doc_id = r.src_doc_id
+            LEFT JOIN v_act_partial_repeal p ON p.doc_id = r.src_doc_id
+            WHERE r.norm_id = ? AND r.src_tier = 3
+                  AND r.hierarchy_rel = ANY(?)
+            GROUP BY 1, 2, 3, 4, 9, 10, 11, 12, 13, 14
+            ORDER BY (c.derived_status = 'superseded'), n DESC, r.src_doc_date, r.src_doc_id
+        """, [f"{cx_.DOC_GENERAL}-a53", ['above', 'below', 'same', 'self', 'unknown']]
+                ).fetchall()) for _ in range(5)]
+        check(len(set(acts_tier3_runs)) == 1,
+              "app_hierarchy.py's page_realization acts query (CC art. 53, "
+              "tier 3) returns the same act order on every run",
+              f"{len(set(acts_tier3_runs))} distinct order(s) across 5 runs")
+
+        # The batched evidence query itself -- what first surfaced this
+        # whole finding. The Code's own 19 self-citations to art. 150, all
+        # tied at confidence 0.8, came back in a DIFFERENT order from a
+        # single-doc_id-scoped query (`src_doc_id = ?`) than from the
+        # batched, multi-doc_id version of the exact same 19 rows (`IN
+        # (SELECT * FROM UNNEST(?))`, the real shape app_hierarchy.py's
+        # batched query runs) -- two differently-shaped but logically
+        # equivalent queries, each internally self-consistent across
+        # reruns on its own, disagreeing with EACH OTHER because DuckDB
+        # picks a different (unspecified) tie order per query shape. A
+        # same-query repeated-rerun check would NOT have caught this (both
+        # shapes are individually stable) -- only comparing the two
+        # shapes against each other does, so that's what this check does,
+        # proven below by mutation test to actually fail without the fix.
+        single_doc = con.execute("""
+            SELECT evidence_clean, confidence, evidence_kind, src_prov_number
+            FROM v_realization
+            WHERE norm_id = ? AND src_doc_id = ? AND hierarchy_rel = ANY(?)
+            ORDER BY (evidence_kind <> 'normative'), confidence DESC, edge_id
+        """, [f"{cx_.DOC_GENERAL}-a150", cx_.DOC_GENERAL,
+              ['above', 'below', 'same', 'self', 'unknown']]).fetchall()
+        batched_doc = con.execute("""
+            SELECT evidence_clean, confidence, evidence_kind, src_prov_number
+            FROM v_realization
+            WHERE norm_id = ? AND src_doc_id IN (SELECT * FROM UNNEST(?))
+                  AND hierarchy_rel = ANY(?)
+            ORDER BY (evidence_kind <> 'normative'), confidence DESC, edge_id
+        """, [f"{cx_.DOC_GENERAL}-a150", [cx_.DOC_GENERAL],
+              ['above', 'below', 'same', 'self', 'unknown']]).fetchall()
+        check(single_doc == batched_doc,
+              "app_hierarchy.py's page_realization evidence query (CC "
+              "art. 150's 19 tied self-citations) returns the same row "
+              "order whether scoped to one doc_id or batched across "
+              "several",
+              "" if single_doc == batched_doc
+              else f"{len(single_doc)} vs {len(batched_doc)} rows, "
+                   "same set but different order" if set(single_doc) == set(batched_doc)
+                   else "different row sets")
+
+        llc_norm_runs = [tuple(con.execute("""
+            SELECT DISTINCT src_doc_id, src_tier, evidence_kind, confidence, edge_id
+            FROM v_llc_realization WHERE cc_article = '49'
+            ORDER BY (derived_status = 'superseded'), src_tier,
+                     (evidence_kind <> 'normative'), confidence DESC, edge_id
+        """).fetchall()) for _ in range(5)]
+        check(len(set(llc_norm_runs)) == 1,
+              "app_llc.py's page_norm realization query (LLC foundation "
+              "art. 49) returns the same row order on every run",
+              f"{len(set(llc_norm_runs))} distinct order(s) across 5 runs")
+
+        # The same audit also found app_llc.py's page_currency "Superseded
+        # acts still feeding the realization graph" table unstable -- and
+        # more consequentially than the two above, since it has a `LIMIT
+        # 15`: a tie on `count(*)` at the boundary means a DIFFERENT set of
+        # 15 acts can appear across reruns, not just a different order.
+        dead_acts_runs = [tuple(con.execute("""
+            SELECT a.doc_title, a.doc_date, count(*) AS edges
+            FROM link_edge e JOIN act a ON a.doc_id = e.src_doc_id
+            JOIN v_act_currency c ON c.doc_id = e.src_doc_id
+            WHERE c.derived_status = 'superseded' AND e.hierarchy_rel = 'below'
+            GROUP BY 1, 2 ORDER BY 3 DESC, max(a.doc_id) LIMIT 15
+        """).fetchall()) for _ in range(5)]
+        check(len(set(dead_acts_runs)) == 1,
+              "app_llc.py's page_currency 'superseded acts' table (LIMIT "
+              "15) shows the same 15 acts, in the same order, on every run",
+              f"{len(set(dead_acts_runs))} distinct result(s) across 5 runs")
+
+        # Fourth and last instance found in today's sweep: app_hierarchy.py's
+        # page_health "most-realized articles" table (also LIMIT-bounded).
+        # The 10-article SET is stable today (no tie sits across the
+        # position-10/11 boundary), but two pairs tied on realizing_acts
+        # (articles 54/56 at 23, 116/327 at 19) swapped relative order
+        # across reruns before the fix.
+        top_articles_runs = [tuple(con.execute("""
+            SELECT n.article_number,
+                   count(DISTINCT e.src_doc_id) AS realizing_acts
+            FROM link_edge e JOIN norm_unit n ON n.norm_id = e.dst_norm_id
+            WHERE e.hierarchy_rel = 'below'
+            GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 10
+        """).fetchall()) for _ in range(5)]
+        check(len(set(top_articles_runs)) == 1,
+              "app_hierarchy.py's page_health 'most-realized articles' "
+              "table (LIMIT 10) shows the same 10 articles, in the same "
+              "order, on every run",
+              f"{len(set(top_articles_runs))} distinct result(s) across 5 runs")
+
     # ---------------------------------------------------------------- report
     log("\nreconciliation detail (articles needing a human decision):")
     for kind, key, detail in con.execute("""
